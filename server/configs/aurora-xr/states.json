@@ -1,0 +1,28 @@
+{
+	"name": "XrGlasses",
+	"states": [{
+			"name": "ST_IDLE",
+			"action": "libStOne.so",
+			"onEntry": "stOnEntry",
+			"onExit": "stOnExit",
+			"onKey": "stOnKey",
+			"onTimer": "stTimerExpiry"
+		},
+		{
+			"name": "ST_BTDISC",
+			"action": "scriptStTwo.sh",
+			"onEntry": "",
+			"onExit": "",
+			"onKey": "default",
+			"onTimer": "none"
+		},
+		{
+			"name": "ST_PWROFF",
+			"action": "scriptStTwo.sh",
+			"onEntry": "",
+			"onExit": "",
+			"onKey": "default",
+			"onTimer": "none"
+		}
+	]
+}

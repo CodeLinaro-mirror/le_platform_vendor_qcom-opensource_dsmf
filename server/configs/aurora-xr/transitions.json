@@ -1,0 +1,23 @@
+{
+	"name": "XrGlasses",
+	"transitions": [{
+			"name": "TransitionIdleToBtdisc",
+			"from": "ST_IDLE",
+			"to": "ST_BTDISC",
+			"trigger": "KEY_PWR::KEY_LONGPRESS"
+		},
+		{
+			"name": "TransitionIdleToPoff",
+			"from": "ST_IDLE",
+			"to": "ST_PWROFF"
+			"trigger": "KEY_PWR::KEY_VERYLONGPRESS"
+		},
+		{
+			"name": "TransitionBtdiscToPoff",
+			"from": "ST_BTDISC",
+			"to": "ST_PWROFF",
+			"trigger": "KEY_VOLUP::KEY_LONGPRESS",
+		}
+	],
+	"initialState": "ST_BOOT"
+}

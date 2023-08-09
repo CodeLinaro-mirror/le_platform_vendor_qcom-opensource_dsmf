@@ -1,0 +1,327 @@
+/*
+* Copyright (c) 2023 Qualcomm Innovation Center, Inc. All rights reserved.
+* SPDX-License-Identifier: BSD-3-Clause-Clear
+*/
+
+#include <dirent.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+#include <linux/input.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+
+#include <condition_variable>
+#include <iostream>
+#include <map>
+#include <mutex>
+#include <queue>
+#include <string>
+#include <vector>
+
+#include <DSMClient.h>
+
+#include "DeviceStateManager.h"
+
+#define KEY_INPUT_DEVICE "/dev/input/event0"
+#define SEC_TO_USEC 1000000L
+#define PRESSTIMEOUT 500000L          /*0.5 sec*/
+#define VERYLONGPRESSTIMEOUT 3500000L /*3.5 sec*/
+
+/* Queue to hold key events */
+std::queue <struct sDSMkEvInfo* > kEvQueue;
+std::mutex kEvQueue_lock;
+std::condition_variable kEvQueue_cond;
+
+/* Key event listener thread */
+static void* KeyEventListener(void * /*obj*/)
+{
+    std::cout << "Starting key event listener thread!" << std::endl;
+    vector<string> filenames;
+    string input_directory = "/dev/input";
+
+    DIR* directory = opendir(input_directory.c_str());
+    if (!directory) {
+        std::cerr << "Failed to open " << input_directory.c_str() << std::endl;
+        return NULL;
+    }
+
+    struct dirent *entry = NULL;
+    while ((entry = readdir(directory))) {
+        if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, "..")) {
+            filenames.push_back(input_directory + "/" + entry->d_name);
+        }
+    }
+
+    /* Keep polling for key events */
+    vector<pollfd> fds;
+    char device_name[80];
+    for (size_t i = 0; i < filenames.size(); i++) {
+        int fd = open(filenames[i].c_str(), O_RDONLY);
+        if (fd < 0) {
+            std::cerr << "Failed to open " << filenames[i].c_str() << " for reading (" \
+                << strerror(errno) << ")" << std::endl;
+            return NULL;
+        }
+        // Read the device name.
+        if(ioctl(fd, EVIOCGNAME(sizeof(device_name) - 1), &device_name) < 1) {
+          device_name[0] = '\0';
+        }
+        // Check if the device has EV_KEY events by
+        // getting the bit field of available event types.
+        unsigned long evbit = 0;
+        ioctl(fd, EVIOCGBIT(0, sizeof(evbit)), &evbit);
+        if (!(evbit & (1 << EV_KEY))) {
+            std::cerr << " Discarding " << filenames[i].c_str() <<" (" \
+                << device_name << "): does not report any EV_KEY events." << std::endl;
+            continue;
+        }
+        fds.push_back(pollfd{fd, POLLIN, 0});
+        printf("Adding device %s: %s\n", filenames[i].c_str(), device_name);
+    }
+
+    if (fds.empty()) {
+        std::cerr << "No keyevents support detected, exiting." << std::endl;
+        return NULL;
+    }
+
+    vector<vector<input_event>> events(fds.size());
+    std::map<uint16_t, unsigned int> key_map;
+    while (true) {
+        poll(fds.data(), fds.size(), -1);
+        for (size_t i = 0; i < fds.size(); i++) {
+            if (fds[i].revents & POLLIN) {
+                struct input_event event;
+                if (read(fds[i].fd, &event, sizeof(event)) != sizeof(event)) {
+                    std::cerr << "Failed to read an event." << std::endl;
+                    return NULL;
+                }
+                if (event.type == EV_KEY ) {
+                    events[i].push_back(event);
+                }
+                // A SYN_REPORT event signals the end of a report, process all accumulated events.
+                if (event.type == EV_SYN && event.code == SYN_REPORT) {
+                    for (vector<input_event>::iterator it = events[i].begin(); it != events[i].end(); it++) {
+                        std::cout << " code: " << it->code << " value: " << it->value \
+                                  << " time: " << it->input_event_sec << ',' << it->input_event_usec << std::endl;
+                        if( it->value == 1){ //Upon the "key pressed" insert time into key map
+                            key_map[it->code] = it->input_event_sec * SEC_TO_USEC + it->input_event_usec;
+                        } else if ( it->value == 0 ) { //Upon the "key released" calculate time difference
+                            unsigned int pressed = key_map[it->code];
+                            unsigned int released = it->input_event_sec * SEC_TO_USEC + it->input_event_usec;
+                            uint32_t duration = released - pressed;
+                            struct sDSMkEvInfo key_event;
+                            key_event.duration = duration;
+                            if (KEY_VOLUMEDOWN == it->code) 
+                                key_event.key = eDSMKeyEvent::KEY_VOLDN;
+                            else if (KEY_VOLUMEUP == it->code)
+                                key_event.key = eDSMKeyEvent::KEY_VOLUP;
+                            else if (KEY_POWER == it->code)
+                                key_event.key = eDSMKeyEvent::KEY_PWR;
+                            else
+                                key_event.key = eDSMKeyEvent::KEY_INVALID;
+
+                            // Add to key event queue to inform main thread.
+                            std::unique_lock<std::mutex> lock(kEvQueue_lock);
+                            kEvQueue.push(&key_event);
+                            kEvQueue_cond.notify_all();
+
+                            key_map.erase(it->code); //after key is released delete it from the key_map
+                        } else {
+                            std::cerr << "Error, key repeat event."  << std::endl;
+                        }
+                    }
+                    // Discard all processed events.
+                    events[i].clear();
+                }
+            }
+        }
+    }
+    return NULL;
+}
+
+/* Socket listener thread */
+static void* ServerSockListener(void* obj)
+{
+    std::cerr << "Starting server side socket listener thread! " << std::endl;
+    int* sock_fds = (int*) obj;
+    fd_set readfds;
+    int highest_fd, addrlen;
+
+    /* Handle clients */
+    while(1)
+    {
+        /* Clear the fdset and add server socket to it*/
+        FD_ZERO(&readfds);
+        FD_SET(sock_fds[0], &readfds);
+        highest_fd = sock_fds[0];
+
+        /* Add valid child sockets to fdset and set highest_fd accordingly*/
+        for ( int i = 1 ; i < MAX_CLIENTS+1 ; i++) {
+            int sd = sock_fds[i];
+            if(sd > 0)
+                FD_SET( sd , &readfds);
+            /* Set highest file descriptor number, select() need it */
+            if(sd > highest_fd)
+                highest_fd = sd;
+        }
+        /* Wait for an activity on one of the sockets */
+        int activity = select( highest_fd + 1 , &readfds , NULL , NULL , NULL);
+        if ((activity < 0) && (errno!=EINTR)) {
+            std::cerr << "Error: select " << strerror(errno) << " highest_fd=" << highest_fd  << std::endl;
+        }
+
+        /* If activity on the server socket, then its an incoming connection */
+        if (FD_ISSET(sock_fds[0], &readfds)) {
+            struct sockaddr* addrp;
+            int alen, new_socket;
+            do {
+                if ((new_socket = accept(sock_fds[0], (struct sockaddr *)&addrp, (socklen_t*)&alen)) < 0) {
+                    std::cerr << "Error: accept " << strerror(errno) << std::endl;
+                } else {
+                    std::cout <<"New client connection, socket fd: " << new_socket  << std::endl;
+                }
+                //add new socket to array of sockets
+                for (int i = 1; i < MAX_CLIENTS+1; i++) {
+                    if( sock_fds[i] == 0 ) {
+                        sock_fds[i] = new_socket;
+                        break;
+                    }
+                }
+            } while (new_socket < 0 && errno == EINTR);
+        }
+        /* Else if activity on some other client socket */
+        for (int i = 1; i < MAX_CLIENTS+1; i++) {
+            int sd = sock_fds[i];
+            if (FD_ISSET( sd , &readfds)) {
+                struct sDCMSockMsgData to_recv;
+                int valread = recv( sd , (void *)&to_recv, sizeof(to_recv), 0);
+                if (valread == 0) { /* Check if message is for socket closing */
+                    std::cout <<"Disconnected socket fd is " << sd << std::endl;
+                    close(sd);
+                    sock_fds[i] = 0;
+                } else if (to_recv.msg_type == C2S_REGISTER_CLIENT) {
+                    struct sDCMSockMsgData to_send;
+                    to_send.msg_type = S2C_REGISTER_ACK;
+                    std::cout << "Sending register acknowledgement to client. " << std::endl;
+                    if (send(sd , &to_send, sizeof(to_send), 0 ) == -1) {
+                        std::cerr << "Error:send " << strerror(errno) << std::endl;
+                    }
+                } else if (to_recv.msg_type == C2S_TRANSITION_ACK_NOACT) {
+                    std::cout << "recived C2S_TRANSITION_ACK_NOACT from client: " << sd << std::endl;
+                } else if (to_recv.msg_type == C2S_TRANSITION_ACK_ACT_PENDING) {
+                    std::cout << "recived C2S_TRANSITION_ACK_ACT_PENDING from client: " << sd << std::endl;
+                } else if (to_recv.msg_type == C2S_TRANSITION_PROCESSED_SUCCESS) {
+                    std::cout << "recived C2S_TRANSITION_PROCESSED_SUCCESS from client: " << sd << std::endl;
+                } else if (to_recv.msg_type == C2S_TRANSITION_PROCESSED_FAILURE) {
+                    std::cout << "recived C2S_TRANSITION_PROCESSED_FAILURE from client: " << sd << std::endl;
+                }
+            }
+        }
+    }
+}
+
+int ServerSockInit()
+{
+    struct sockaddr_un server;
+    memset(&server, 0, sizeof(server));
+    server.sun_family = AF_UNIX;
+    strncpy(server.sun_path, SOCK_PATH, sizeof(server.sun_path)-1);
+
+    /* Create Unix Socket */
+    int sock_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+
+    if(sock_fd < 0) {
+        std::cerr << "Error: create server_socket socket" << std::endl;
+        return -1;
+    }
+
+    /* If this is a filesystem path, unlink first */
+    unlink(server.sun_path);
+    /* Set socket to allow multiple connections, a good habit */
+    int n = 1;
+    setsockopt(sock_fd, SOL_SOCKET, SO_REUSEADDR, &n, sizeof(n));
+
+    /* Bind to the Local path*/
+    int len = strlen(server.sun_path) + sizeof(server.sun_family);
+    if (bind(sock_fd, (struct sockaddr *)&server, len) == -1) {
+        std::cerr << "Error: Bind " << strerror(errno) << std::endl;
+        return -1;
+    }
+
+    /* Listen on the socket, with 5 max connection requests queued */
+    if (listen(sock_fd, 5) == -1) {
+        std::cout << "Error: listen " << strerror(errno) << std::endl;
+        return -1;
+    }
+
+    std::cout << "Waiting for client connection" << std::endl;
+    return sock_fd;
+}
+
+int main(int argc, char** argv) {
+    /* Create A socket array to listen and accept the connections */
+    int sockets[MAX_CLIENTS+1] = {0};
+    sockets[0] = ServerSockInit(); // 0th position is always server.
+
+    /* Create Threads
+     * One for comunicating with clients
+     * Second for listening key events
+    */
+    pthread_attr_t attr;
+    if (!pthread_attr_init(&attr)) {
+        pthread_attr_setschedpolicy(&attr, SCHED_BATCH);
+        if (!pthread_attr_setdetachstate(&attr,
+                                         PTHREAD_CREATE_DETACHED)) {
+            pthread_t sock_listener, ev_listener;
+            if (pthread_create(&sock_listener, &attr, ServerSockListener, sockets)) {
+                std::cerr << "Error: sock_listener creation" << std::endl;
+            }
+            if (pthread_create(&ev_listener, &attr, KeyEventListener, NULL)) {
+                std::cerr << "Error: ev_listener creation" << std::endl;
+            }
+        }
+        pthread_attr_destroy(&attr);
+    }
+
+    /* Main Thread */
+    std::cout << "Starting DSM Server main thread!" << std::endl;
+    DeviceStateManager dsm;
+    while(1) {
+        /* Handle key events */
+        std::unique_lock<std::mutex> lock(kEvQueue_lock);
+        kEvQueue_cond.wait(lock, [&] {return !kEvQueue.empty(); });
+        struct sDSMkEvInfo *key_event = (struct sDSMkEvInfo*)kEvQueue.front();
+        kEvQueue.pop();
+
+        sDSMKeyEventData* data = new sDSMKeyEventData();
+        data->eventName = key_event->key;
+        if (PRESSTIMEOUT >= key_event->duration)
+            data->eventValue = eDSMKeyEventValue::KEY_PRESS;
+        else if (VERYLONGPRESSTIMEOUT >= key_event->duration)
+            data->eventValue = eDSMKeyEventValue::KEY_LONGPRESS;
+        else
+            data->eventValue = eDSMKeyEventValue::KEY_VERYLONGPRESS;
+
+        dsm.HandleKeyEvent(data);
+
+        struct sDCMSockMsgData to_send;
+        to_send.msg_type = S2C_EVENT_NOTIFY;
+        to_send.current_state = eDSMState::ST_IDLE;
+        to_send.next_state = eDSMState::ST_IDLE;
+        to_send.event_type = DSM_EVENT_TYPE_KEY;
+        to_send.event_info = data;
+        std::cout << "Sending event notification to clients. " << std::endl;
+        for ( int i = 1 ; i < MAX_CLIENTS+1 ; i++) {
+            int sd = sockets[i];
+            if(sd > 0) {
+                if (send(sd, &to_send, sizeof(to_send), 0 ) == -1) {
+                    std::cerr << "Error: While sending to "<< sd << " (" << strerror(errno) << ")" << std::endl;
+                }
+            }
+        }
+    }
+    return 0;
+}
