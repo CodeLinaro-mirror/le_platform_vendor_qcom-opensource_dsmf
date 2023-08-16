@@ -6,25 +6,34 @@
 #ifndef _DEVICE_STATE_H
 #define _DEVICE_STATE_H
 
+#include <unordered_map>
 #include <string>
-
-#include "DSMEnums.h"
 
 using namespace std;
 
-class EventData
-{
-public:
-    virtual ~EventData() {}
+#include "DSMEnums.h"
+
+/* Maps to convert enums into strings for code usage.
+   Ensure parity with enums defined in DSMEnums.h included above */
+typedef std::unordered_map<std::string, enum eDSMState> StateNameMap;
+const StateNameMap eDSMState_map = {
+    {"ST_IDLE",   eDSMState::ST_IDLE},
+    {"ST_BTDISC", eDSMState::ST_BTDISC},
+    {"ST_PWROFF", eDSMState::ST_PWROFF},
+    {"ST_WIFION", eDSMState::ST_WIFION},
+    {"ST_PAIRED", eDSMState::ST_PAIRED},
+    {"ST_ONBOOT", eDSMState::ST_ONBOOT},
+    {"ST_IGNORED", eDSMState::ST_IGNORED},
 };
 
-class DeviceTransition
+/* To convenienently pass structures, datatype of subtype and value
+   are purposefully kept as int. While consuming the event it is
+   expected to cast them to appropriate enums defined in DSMEnums.h */
+struct DeviceEvent
 {
-public:
-    std::string name;
-    std::string from;
-    std::string to;
-    std::string trigger;
+    eDSMEvType type;
+    int subtype;
+    int value;
 };
 
 class DeviceState
@@ -32,14 +41,15 @@ class DeviceState
 public:
     DeviceState();
     DeviceState(enum eDSMState state);
-    DeviceState(enum eDSMState state, std::string entry, std::string exit);
-    void InvokeStateAction(const EventData*) const;
-    void InvokeEntryAction(const EventData*) const;
+    DeviceState(enum eDSMState state, std::string entry, std::string exit, std::string event);
+    void InvokeEventAction(const DeviceEvent) const;
+    void InvokeEntryAction(const DeviceEvent) const;
     void InvokeExitAction() const;
 private:
     enum eDSMState _stateName;
     std::string _entryFunc;
     std::string _exitFunc;
+    std::string _eventFunc;
 };
 
 #endif //_DEVICE_STATE_H

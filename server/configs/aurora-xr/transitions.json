@@ -1,23 +1,29 @@
 {
 	"name": "XrGlasses",
 	"transitions": [{
-			"name": "TransitionIdleToBtdisc",
+			"name": "IdleToBtdisc",
 			"from": "ST_IDLE",
 			"to": "ST_BTDISC",
-			"trigger": "KEY_PWR::KEY_LONGPRESS"
+			"trigger": "KEY_PWR::LONGPRESS"
 		},
 		{
-			"name": "TransitionIdleToPoff",
+			"name": "IdleToPoff",
 			"from": "ST_IDLE",
-			"to": "ST_PWROFF"
-			"trigger": "KEY_PWR::KEY_VERYLONGPRESS"
+			"to": "ST_PWROFF",
+			"trigger": "KEY_PWR::VERYLONGPRESS"
 		},
 		{
-			"name": "TransitionBtdiscToPoff",
+			"name": "BtdiscToWlanOn",
 			"from": "ST_BTDISC",
-			"to": "ST_PWROFF",
-			"trigger": "KEY_VOLUP::KEY_LONGPRESS",
+			"to": "ST_WIFION",
+			"trigger": "KEY_VOLUP::LONGPRESS"
+		},
+		{
+			"name": "BtdiscToIdle",
+			"from": "ST_BTDISC",
+			"to": "ST_IDLE",
+			"trigger": ""
 		}
 	],
-	"initialState": "ST_BOOT"
+	"initialState": "ST_IDLE"
 }

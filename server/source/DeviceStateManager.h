@@ -9,18 +9,10 @@
 #include <unordered_map>
 
 #include "DeviceState.h"
+#include "DeviceStateTransition.h"
 #include "DSMEnums.h"
 
-/* Maps to convert enums into strings for code usage.
-   Ensure parity with enums defined in DSMEnums.h included above */
-const std::unordered_map<std::string, enum eDSMState> eStates_map = {
-    {"ST_IDLE",   eDSMState::ST_IDLE},
-    {"ST_BTDISC", eDSMState::ST_BTDISC},
-    {"ST_PWROFF", eDSMState::ST_PWROFF},
-    {"ST_ONBOOT", eDSMState::ST_ONBOOT},
-};
-
-const std::unordered_map<std::string, enum eDSMEvType> eEvTypes_map = {
+const std::unordered_map<std::string, enum eDSMEvType> eDSMEvType_map = {
     {"EV_TYPE_KEY",   eDSMEvType::DSM_EVENT_TYPE_KEY},
     {"EV_TYPE_BATTERY", eDSMEvType::DSM_EVENT_TYPE_BATTERY},
     {"EV_TYPE_PROXIMITY", eDSMEvType::DSM_EVENT_TYPE_PROXIMITY},
@@ -29,11 +21,17 @@ const std::unordered_map<std::string, enum eDSMEvType> eEvTypes_map = {
     {"EV_TYPE_TIMER", eDSMEvType::DSM_EVENT_TYPE_TIMER},
 };
 
-const std::unordered_map<std::string, enum eDSMKeyEvent> eKeyEvents_map = {
+const std::unordered_map<std::string, enum eDSMKeyEvent> eDSMKeyEvent_map = {
     {"EV_KEY_PWR",   eDSMKeyEvent::KEY_PWR},
     {"EV_KEY_VOLUP", eDSMKeyEvent::KEY_VOLUP},
     {"EV_KEY_VOLDN", eDSMKeyEvent::KEY_VOLDN},
     {"EV_KEY_INVALID", eDSMKeyEvent::KEY_INVALID},
+};
+
+const std::unordered_map<std::string, enum eDSMKeyEventValue> eDSMKeyEventValue_map = {
+    {"PRESS",   eDSMKeyEventValue::KEY_PRESS},
+    {"LONGPRESS", eDSMKeyEventValue::KEY_LONGPRESS},
+    {"VERYLONGPRESS", eDSMKeyEventValue::KEY_VERYLONGPRESS},
 };
 
 struct sDSMkEvInfo {
@@ -42,10 +40,8 @@ struct sDSMkEvInfo {
 };
 
 // structure to hold key event data passed
-struct sDSMKeyEventData : public EventData
+struct sDSMKeyEvent : public DeviceEvent
 {
-public:
-    static const eDSMEvType eventType = eDSMEvType::DSM_EVENT_TYPE_KEY;
     eDSMKeyEvent eventName;
     eDSMKeyEventValue eventValue;
 };
@@ -54,25 +50,27 @@ public:
 class DeviceStateManager
 {
 public:
-    DeviceStateManager(enum eDSMState initialState = eDSMState::ST_ONBOOT);
+    DeviceStateManager();
     enum eDSMState GetCurrentState() { return _currentState; }
-    void HandleKeyEvent(sDSMKeyEventData*);
+    void HandleEvent(DeviceEvent event);
 
 private:
     enum eDSMState _currentState;
     enum eDSMState _newState;
     bool _eventGenerated;
-    const EventData* _pEventData;
-    void OnEvent(enum eDSMState newState, const EventData* pData = nullptr);
+    DeviceEvent _eventData;
+    void OnEvent(enum eDSMState newState, const DeviceEvent newEvent);
     void SetCurrentState(enum eDSMState newState) { _currentState = newState; }
 
     void StateEngine(void);
     void StateEngine(const DeviceState*);
 
-    // state and transition map pointers
-    const DeviceState* pStateMap;
-    const DeviceTransition* pTransitonMap;
-    const DeviceState* GetStateMap();
-    const DeviceTransition* GetTransMap();
+    // state and transition maps
+    typedef std::unordered_map<eDSMState, DeviceState*> StateMap;
+    typedef std::unordered_map<string, StateTransition*> TransitonMap;
+    StateMap _stateMap;
+    TransitonMap _transitonMap;
+    void SetStateMap(void);
+    void SetTransMap(void);
 };
 #endif // _DEVICE_STATE_MANAGER_H

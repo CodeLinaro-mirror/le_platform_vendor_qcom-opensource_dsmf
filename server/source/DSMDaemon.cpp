@@ -61,8 +61,8 @@ static void* KeyEventListener(void * /*obj*/)
     for (size_t i = 0; i < filenames.size(); i++) {
         int fd = open(filenames[i].c_str(), O_RDONLY);
         if (fd < 0) {
-            std::cerr << "Failed to open " << filenames[i].c_str() << " for reading (" \
-                << strerror(errno) << ")" << std::endl;
+            std::cerr << "Failed to open " << filenames[i].c_str()
+                      << " for reading (" << strerror(errno) << ")" << std::endl;
             return NULL;
         }
         // Read the device name.
@@ -114,7 +114,7 @@ static void* KeyEventListener(void * /*obj*/)
                             uint32_t duration = released - pressed;
                             struct sDSMkEvInfo key_event;
                             key_event.duration = duration;
-                            if (KEY_VOLUMEDOWN == it->code) 
+                            if (KEY_VOLUMEDOWN == it->code)
                                 key_event.key = eDSMKeyEvent::KEY_VOLDN;
                             else if (KEY_VOLUMEUP == it->code)
                                 key_event.key = eDSMKeyEvent::KEY_VOLUP;
@@ -127,7 +127,6 @@ static void* KeyEventListener(void * /*obj*/)
                             std::unique_lock<std::mutex> lock(kEvQueue_lock);
                             kEvQueue.push(&key_event);
                             kEvQueue_cond.notify_all();
-
                             key_map.erase(it->code); //after key is released delete it from the key_map
                         } else {
                             std::cerr << "Error, key repeat event."  << std::endl;
@@ -296,23 +295,27 @@ int main(int argc, char** argv) {
         struct sDSMkEvInfo *key_event = (struct sDSMkEvInfo*)kEvQueue.front();
         kEvQueue.pop();
 
-        sDSMKeyEventData* data = new sDSMKeyEventData();
-        data->eventName = key_event->key;
+        sDSMKeyEvent keyevent;
+        keyevent.eventName = key_event->key;
         if (PRESSTIMEOUT >= key_event->duration)
-            data->eventValue = eDSMKeyEventValue::KEY_PRESS;
+            keyevent.eventValue = eDSMKeyEventValue::KEY_PRESS;
         else if (VERYLONGPRESSTIMEOUT >= key_event->duration)
-            data->eventValue = eDSMKeyEventValue::KEY_LONGPRESS;
+            keyevent.eventValue = eDSMKeyEventValue::KEY_LONGPRESS;
         else
-            data->eventValue = eDSMKeyEventValue::KEY_VERYLONGPRESS;
+            keyevent.eventValue = eDSMKeyEventValue::KEY_VERYLONGPRESS;
 
-        dsm.HandleKeyEvent(data);
+        keyevent.type = eDSMEvType::DSM_EVENT_TYPE_KEY;
+        keyevent.subtype = keyevent.eventName;
+        keyevent.value = keyevent.eventValue;
+
+        dsm.HandleEvent(keyevent);
 
         struct sDCMSockMsgData to_send;
         to_send.msg_type = S2C_EVENT_NOTIFY;
         to_send.current_state = eDSMState::ST_IDLE;
         to_send.next_state = eDSMState::ST_IDLE;
         to_send.event_type = DSM_EVENT_TYPE_KEY;
-        to_send.event_info = data;
+        to_send.event_info = &keyevent;
         std::cout << "Sending event notification to clients. " << std::endl;
         for ( int i = 1 ; i < MAX_CLIENTS+1 ; i++) {
             int sd = sockets[i];

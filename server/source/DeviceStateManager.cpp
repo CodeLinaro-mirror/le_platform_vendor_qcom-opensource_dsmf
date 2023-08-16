@@ -13,25 +13,30 @@
 
 using namespace std;
 
-DeviceStateManager::DeviceStateManager(enum eDSMState initialState) :
-    _currentState(initialState),
-    _eventGenerated(false),
-    _pEventData(nullptr)
+DeviceStateManager::DeviceStateManager() :
+    _eventGenerated(false)
 {
-    cout << "DeviceStateManager constructor" << endl;
-    cout << "_currentState" << int(_currentState) << endl;
-    cout << "_eventGenerated" << bool(_eventGenerated) << endl;
-    pStateMap = GetStateMap();
-    pTransitonMap = GetTransMap();
+    SetStateMap();
+    SetTransMap();
+    if (_currentState >= eDSMState::ST_MAX)
+        _currentState = eDSMState::ST_ONBOOT;
+
+    for (StateNameMap::const_iterator it = eDSMState_map.begin(); it != eDSMState_map.end(); ++it) {
+        if (it->second == _currentState) {
+            cout << "DeviceStateManager started with initial state"
+                 << it->first << endl;
+            break;
+        }
+   }
 }
 
 // Read states from json file
-const DeviceState* DeviceStateManager::GetStateMap()
+void DeviceStateManager::SetStateMap(void)
 {
     std::ifstream map_file("/etc/dsmf/configs/states.json");
     if (!map_file.is_open()) {
         std::cout << "Unable to open states.json" << std::endl;
-        return nullptr;
+        return;
     }
     Json::CharReaderBuilder builder;
     builder["collectComments"] = true;
@@ -39,29 +44,30 @@ const DeviceState* DeviceStateManager::GetStateMap()
     JSONCPP_STRING errs;
 
     if (!Json::parseFromStream(builder, map_file, &root, &errs)) {
-        std::cout << "GetStatesMap " << errs << std::endl;
-        return nullptr;
+        std::cout << "SetStatesMap: " << errs << std::endl;
+        return;
     }
     // valid file. read info.
     const Json::Value states = root["states"];
     assert(states.size() < eDSMState::ST_MAX);
-    DeviceState* s_data = new DeviceState();
 
     for (int i = 0; i < states.size(); i++) {
-        eDSMState eState = eStates_map.at(states[i]["name"].asString());
+        eDSMState eState = eDSMState_map.at(states[i]["name"].asString());
         std::string entryFunc = states[i]["onEntry"].asString();
         std::string exitFunc  = states[i]["onExit"].asString();
-        DeviceState* newState = new DeviceState(eState, entryFunc, exitFunc);
+        std::string eventFunc  = states[i]["onEvent"].asString();
+        DeviceState* newState = new DeviceState(eState, entryFunc, exitFunc, eventFunc);
+        _stateMap.insert(std::make_pair(eState, newState));
     }
-    return s_data;
 }
+
 // Read transitions from json file
-const DeviceTransition* DeviceStateManager::GetTransMap()
+void DeviceStateManager::SetTransMap(void)
 {
     std::ifstream map_file("/etc/dsmf/configs/transitions.json");
     if (!map_file.is_open()) {
         std::cout << "Unable to open transitions.json" << std::endl;
-        return nullptr;
+        return;
     }
     Json::CharReaderBuilder builder;
     builder["collectComments"] = true;
@@ -69,31 +75,30 @@ const DeviceTransition* DeviceStateManager::GetTransMap()
     JSONCPP_STRING errs;
 
     if (!Json::parseFromStream(builder, map_file, &root, &errs)) {
-        std::cout << "GetTransMap " << errs << std::endl;
-        return nullptr;
+        std::cout << "SetTransMap " << errs << std::endl;
+        return;
     }
     // valid file. read info.
     const Json::Value transitions = root["transitions"];
-    DeviceTransition* t_data = new DeviceTransition[transitions.size()];
+
     for (unsigned int i = 0; i < transitions.size(); i++) {
-        t_data[i].name   = transitions[i]["name"].asString();
-        t_data[i].from = transitions[i]["from"].asString();
-        t_data[i].to = transitions[i]["to"].asString();
-        t_data[i].trigger = transitions[i]["trigger"].asString();
+        std::string transitionName = transitions[i]["name"].asString();
+        eDSMState from = eDSMState_map.at(transitions[i]["from"].asString());
+        eDSMState to = eDSMState_map.at(transitions[i]["to"].asString());
+        DeviceEvent trigger = {};
+        StateTransition* newTransition = new StateTransition(transitionName, from, to, trigger);
+        _transitonMap.insert(std::make_pair(transitionName, newTransition));
     }
-    return t_data;
+
+    // Update initial state as set in transitions map.
+    _currentState = eDSMState_map.at(root["initialState"].asString());
 }
+
 // the state engine executes the state machine states
 void DeviceStateManager::StateEngine(void)
 {
-    const DeviceState* pStateMap = GetStateMap();
-    if (pStateMap != nullptr)
-            StateEngine(pStateMap);
-}
-
-void DeviceStateManager::StateEngine(const DeviceState* pStateMap)
-{
-    const EventData* pDataTemp = nullptr;
+    if (_stateMap.empty())
+        return;
 
     // While events are being generated keep executing states
     while (_eventGenerated)
@@ -101,27 +106,21 @@ void DeviceStateManager::StateEngine(const DeviceState* pStateMap)
         // Error check that the new state is valid before proceeding
         assert(_newState < eDSMState::ST_MAX);
 
-        // Get the pointers from the state map
-        const DeviceState* currentState = &pStateMap[_currentState];
-        const DeviceState* newState = &pStateMap[_newState];
-
-        // Copy of event data pointer
-        pDataTemp = _pEventData;
-
-        // Event data used up, reset the pointer
-        _pEventData = nullptr;
-
         // Event used up, reset the flag
         _eventGenerated = false;
 
         // Transitioning to a new state?
         if (_newState != _currentState)
         {
+            // Get state objects from the state map
+            const DeviceState* currentState = _stateMap.at(_currentState);
+            const DeviceState* newState = _stateMap.at(_newState);
+
             // Execute the state exit action on current state before switching to new state
             currentState->InvokeExitAction();
 
             // Execute the state entry action on the new state
-            newState->InvokeEntryAction(pDataTemp);
+            newState->InvokeEntryAction(_eventData);
 
             // Ensure exit/entry actions didn't call InternalEvent by accident
             assert(_eventGenerated == false);
@@ -131,44 +130,43 @@ void DeviceStateManager::StateEngine(const DeviceState* pStateMap)
         SetCurrentState(_newState);
 
         // Execute the state action passing in event data
-        const DeviceState* newCurrentState = &pStateMap[_currentState];
+        const DeviceState* newCurrentState = _stateMap.at(_currentState);
         assert(newCurrentState != nullptr);
-        newCurrentState->InvokeStateAction(pDataTemp);
-        // If event data was used, then delete it
-        if (pDataTemp)
-        {
-            delete pDataTemp;
-            pDataTemp = nullptr;
-        }
+
+        // Execute the state action passing in event data
+        newCurrentState->InvokeEventAction(_eventData);
+
+        // Event data used up, reset it.
+        _eventData = {};
     }
 }
 
-// Handle external key events
-void DeviceStateManager::HandleKeyEvent(sDSMKeyEventData* pData)
+// Handle external events
+void DeviceStateManager::HandleEvent(DeviceEvent eventData)
 {
     enum eDSMState currentState = DeviceStateManager::GetCurrentState();
-    enum eDSMState nextState = DeviceStateManager::GetCurrentState();
-    DeviceStateManager::OnEvent(currentState, pData);
+    DeviceStateManager::OnEvent(currentState, eventData);
 }
 
 // called once per event.
 // Can start the state machine execution.
-void DeviceStateManager::OnEvent(eDSMState newState, const EventData* pData)
+void DeviceStateManager::OnEvent(eDSMState newState, const DeviceEvent newEvent)
 {
-    cout << "DeviceStateManager::OnEvent in state " << int(newState) << endl;
+    // get state name from map.
+    for (StateNameMap::const_iterator it = eDSMState_map.begin(); it != eDSMState_map.end(); ++it) {
+        if (it->second == newState) {
+            cout << "Received " << newEvent.type << " Event in state " << it->first << endl;
+            break;
+        }
+    }
 
     // if we are supposed to ignore this state
     if (newState == eDSMState::ST_IGNORED) {
-        // just delete the event data, if any
-        if (pData)
-            delete pData;
+        return;
     }
     else {
         // execute the state engine
-        if (pData == nullptr)
-            pData = new EventData();
-
-        _pEventData = pData;
+        _eventData = newEvent;
         _eventGenerated = true;
         _newState = newState;
         StateEngine();

@@ -12,6 +12,8 @@ enum eDSMState {
     ST_IDLE,
     ST_BTDISC,
     ST_PWROFF,
+    ST_WIFION,
+    ST_PAIRED,
     ST_IGNORED,
     ST_MAX
 };
@@ -58,16 +60,16 @@ enum eDSMKeyEventValue {
 
 /* Declare supported battery events */
 enum eDSMBattEvent {
-    BATT_LOW = 0,
-    BATT_HIGH,
-    BATT_INVALID
+    BATTERY_LOW = 0,
+    BATTERY_HIGH,
+    BATTERY_INVALID
 };
 
 /* Declare supported proximity events */
 enum eDSMProxEvent {
-    PROX_NEAR = 0,
-    PROX_FAR,
-    PROX_INVALID
+    PROXIMITY_NEAR = 0,
+    PROXIMITY_FAR,
+    PROXIMITY_INVALID
 };
 
 #endif /* DSM_ENUMS_H_ */

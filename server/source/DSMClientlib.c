@@ -35,7 +35,7 @@ int DSMClientSockInit()
         return -1;
     }
 
-   /* Connect to the server */
+    /* Connect to the server */
     int len = strlen(serv_addr.sun_path) + sizeof(serv_addr.sun_family);
     if (connect(sock_fd, (struct sockaddr *)&serv_addr, len) == -1) {
         fprintf(stderr, "Error: Connect %s", strerror(errno));
@@ -107,6 +107,7 @@ static void* SockListenerClient(void* obj)
             if (valread == 0) {
                 fprintf(stdout, "Server closed connection.\n");
                 close(sock_fd);
+                pthread_exit(NULL);
             } else {
                 /* Trigger the Respective Callback Function */
                 triggerCallback(to_recv);

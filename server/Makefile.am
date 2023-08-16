@@ -4,6 +4,7 @@ bin_PROGRAMS = dsmd
 
 dsmd_SOURCES  = source/DSMDaemon.cpp
 dsmd_SOURCES += source/DeviceState.cpp
+dsmd_SOURCES += source/DeviceStateTransition.cpp
 dsmd_SOURCES += source/DeviceStateManager.cpp
 
 dsmd_CPPFLAGS  = -std=c++17
