@@ -13,6 +13,33 @@
 
 using namespace std;
 
+/* Helper function to print event information*/
+std::string PrintEvent(const DeviceEvent e)
+{
+    std:string type, subtype, value;
+    for (EventTypeMap::const_iterator it = eDSMEvType_map.begin(); it != eDSMEvType_map.end(); ++it) {
+        if (it->second == e.type) {
+            type = it->first;
+            break;
+        }
+    }
+    if (eDSMEvType::DSM_EVENT_TYPE_KEY == e.type) {
+        for (KeyEventMap::const_iterator it = eDSMKeyEvent_map.begin(); it != eDSMKeyEvent_map.end(); ++it) {
+            if (it->second == e.subtype) {
+                subtype = it->first;
+                break;
+            }
+        }
+        for (KeyEventValueMap::const_iterator it = eDSMKeyEventValue_map.begin(); it != eDSMKeyEventValue_map.end(); ++it) {
+            if (it->second == e.value) {
+                value = it->first;
+                break;
+            }
+        }
+    }
+    return "(" + type + ", " + subtype + ", " + value + " )";
+}
+
 DeviceStateManager::DeviceStateManager() :
     _eventGenerated(false)
 {
@@ -23,8 +50,7 @@ DeviceStateManager::DeviceStateManager() :
 
     for (StateNameMap::const_iterator it = eDSMState_map.begin(); it != eDSMState_map.end(); ++it) {
         if (it->second == _currentState) {
-            cout << "DeviceStateManager started with initial state"
-                 << it->first << endl;
+            cout << "DeviceStateManager started with initial state " << it->first << endl;
             break;
         }
    }
@@ -85,7 +111,26 @@ void DeviceStateManager::SetTransMap(void)
         std::string transitionName = transitions[i]["name"].asString();
         eDSMState from = eDSMState_map.at(transitions[i]["from"].asString());
         eDSMState to = eDSMState_map.at(transitions[i]["to"].asString());
+        // Convert trigger to an event
         DeviceEvent trigger = {};
+        std::stringstream triggerName(transitions[i]["trigger"].asString());
+        std::string part;
+        std::vector<std::string> triggerList;
+        while(std::getline(triggerName, part, ':')) { triggerList.push_back(part);}
+        if(triggerList.size() >= 1) { // First word is type
+            trigger.type = eDSMEvType_map.at(triggerList[0]);
+        }
+        if(triggerList.size() >= 2) { // last word is value
+            if (eDSMEvType::DSM_EVENT_TYPE_KEY == trigger.type) {
+                trigger.value = eDSMKeyEventValue_map.at(triggerList[triggerList.size()-1]);
+            }
+        }
+        if(triggerList.size() == 3) { // 2nd word is subtype in case of 3 parts.
+            if (eDSMEvType::DSM_EVENT_TYPE_KEY == trigger.type) {
+                trigger.subtype = eDSMKeyEvent_map.at(triggerList[1]);
+            }
+        }
+        cout << "Trigger: " << PrintEvent(trigger) << endl;
         StateTransition* newTransition = new StateTransition(transitionName, from, to, trigger);
         _transitonMap.insert(std::make_pair(transitionName, newTransition));
     }
@@ -103,31 +148,31 @@ void DeviceStateManager::StateEngine(void)
     // While events are being generated keep executing states
     while (_eventGenerated)
     {
-        // Error check that the new state is valid before proceeding
-        assert(_newState < eDSMState::ST_MAX);
+        // Error check that the next state is valid before proceeding
+        assert(_nextState < eDSMState::ST_MAX);
 
         // Event used up, reset the flag
         _eventGenerated = false;
 
-        // Transitioning to a new state?
-        if (_newState != _currentState)
+        // Transitioning to a next state?
+        if (_nextState != _currentState)
         {
             // Get state objects from the state map
             const DeviceState* currentState = _stateMap.at(_currentState);
-            const DeviceState* newState = _stateMap.at(_newState);
+            const DeviceState* nextState = _stateMap.at(_nextState);
 
             // Execute the state exit action on current state before switching to new state
             currentState->InvokeExitAction();
 
             // Execute the state entry action on the new state
-            newState->InvokeEntryAction(_eventData);
+            nextState->InvokeEntryAction(_eventData);
 
-            // Ensure exit/entry actions didn't call InternalEvent by accident
+            // Ensure exit/entry actions didn't alter flags by accident
             assert(_eventGenerated == false);
         }
 
         // Switch to the new current state
-        SetCurrentState(_newState);
+        SetCurrentState(_nextState);
 
         // Execute the state action passing in event data
         const DeviceState* newCurrentState = _stateMap.at(_currentState);
@@ -142,33 +187,45 @@ void DeviceStateManager::StateEngine(void)
 }
 
 // Handle external events
-void DeviceStateManager::HandleEvent(DeviceEvent eventData)
+//Can start the state engine execution if remain in same state.
+void DeviceStateManager::HandleEvent(const DeviceEvent eventData)
 {
-    enum eDSMState currentState = DeviceStateManager::GetCurrentState();
-    DeviceStateManager::OnEvent(currentState, eventData);
-}
-
-// called once per event.
-// Can start the state machine execution.
-void DeviceStateManager::OnEvent(eDSMState newState, const DeviceEvent newEvent)
-{
+    //Check if the event can trigger a state transition.
+    enum eDSMState possibleNextState = _currentState;
+    for (TransitonMap::const_iterator it = _transitonMap.begin(); it != _transitonMap.end(); ++it) {
+        if (it->second->GetFromState() == _currentState) {
+            DeviceEvent tmpEvent = it->second->GetTrigger();
+            if( tmpEvent.type == eventData.type &&
+                tmpEvent.subtype == eventData.subtype &&
+                tmpEvent.value == eventData.value) {
+                possibleNextState = it->second->GetToState();
+                break;
+            }
+        }
+    }
     // get state name from map.
     for (StateNameMap::const_iterator it = eDSMState_map.begin(); it != eDSMState_map.end(); ++it) {
-        if (it->second == newState) {
-            cout << "Received " << newEvent.type << " Event in state " << it->first << endl;
+        if (it->second == possibleNextState) {
+            cout << "Received " << PrintEvent(eventData) << " to move to state " << it->first << endl;
             break;
         }
     }
-
-    // if we are supposed to ignore this state
-    if (newState == eDSMState::ST_IGNORED) {
-        return;
-    }
-    else {
+    _eventData = eventData;
+    _eventGenerated = true;
+    _nextState = possibleNextState;
+    // Transitioning to a new state?
+    if (_nextState != _currentState) {
+        return; //state engine expected to run in ack callback
+    }else {
         // execute the state engine
-        _eventData = newEvent;
-        _eventGenerated = true;
-        _newState = newState;
         StateEngine();
     }
+}
+
+// called internally
+// Can start the state machine execution for state transitions.
+void DeviceStateManager::HandleAck()
+{
+    // execute the state engine
+    StateEngine();
 }

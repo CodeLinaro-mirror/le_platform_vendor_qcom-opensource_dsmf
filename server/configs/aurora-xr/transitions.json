@@ -4,25 +4,25 @@
 			"name": "IdleToBtdisc",
 			"from": "ST_IDLE",
 			"to": "ST_BTDISC",
-			"trigger": "KEY_PWR::LONGPRESS"
-		},
-		{
-			"name": "IdleToPoff",
-			"from": "ST_IDLE",
-			"to": "ST_PWROFF",
-			"trigger": "KEY_PWR::VERYLONGPRESS"
+			"trigger": "KEY:PWR:LONGPRESS"
 		},
 		{
 			"name": "BtdiscToWlanOn",
 			"from": "ST_BTDISC",
 			"to": "ST_WIFION",
-			"trigger": "KEY_VOLUP::LONGPRESS"
+			"trigger": "KEY:PWR:LONGPRESS"
+		},
+		{
+			"name": "WlanOnToBtdisc",
+			"from": "ST_WIFION",
+			"to": "ST_BTDISC",
+			"trigger": "KEY:PWR:PRESS"
 		},
 		{
 			"name": "BtdiscToIdle",
 			"from": "ST_BTDISC",
 			"to": "ST_IDLE",
-			"trigger": ""
+			"trigger": "KEY:PWR:VERYLONGPRESS"
 		}
 	],
 	"initialState": "ST_IDLE"

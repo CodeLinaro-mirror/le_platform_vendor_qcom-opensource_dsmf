@@ -25,10 +25,27 @@
 
 #include "DeviceStateManager.h"
 
+typedef std::unordered_map<enum eDSMSockMsgType, std::string> SockMsgMap;
+const SockMsgMap eDSMSockMsgType_map = {
+    { eDSMSockMsgType:C2S_REGISTER_CLIENT, "C2S_REGISTER_CLIENT"},
+    { eDSMSockMsgType:S2C_REGISTER_ACK, "S2C_REGISTER_ACK"},
+    { eDSMSockMsgType:S2C_EVENT_NOTIFY, "S2C_EVENT_NOTIFY"},
+    { eDSMSockMsgType:S2C_TRANSITION_INIT_NOTIFY, "S2C_TRANSITION_INIT"},
+    { eDSMSockMsgType:C2S_TRANSITION_ACK_NOACT, "C2S_TRANSITION_NOACT"},
+    { eDSMSockMsgType:C2S_TRANSITION_ACK_ACT_PENDING, "C2S_ACK_PENDING"},
+    { eDSMSockMsgType:C2S_TRANSITION_PROCESSED_SUCCESS, "C2S_TRANSITION_SUCCESS"},
+    { eDSMSockMsgType:C2S_TRANSITION_PROCESSED_FAILURE, "C2S_TRANSITION_FAILURE"},
+    { eDSMSockMsgType:S2C_TRANSITION_COMPLETE_NOTIFY, "S2C_TRANSITION_COMPLETE"},
+    { eDSMSockMsgType:DSM_SOCK_MSG_MAX, "DSM_SOCK_MSG_MAX"},
+};
+
 #define KEY_INPUT_DEVICE "/dev/input/event0"
 #define SEC_TO_USEC 1000000L
 #define PRESSTIMEOUT 500000L          /*0.5 sec*/
 #define VERYLONGPRESSTIMEOUT 3500000L /*3.5 sec*/
+
+/* Global pointer to DeviceStateManager object */
+DeviceStateManager* dsm;
 
 /* Queue to hold key events */
 std::queue <struct sDSMkEvInfo* > kEvQueue;
@@ -74,12 +91,12 @@ static void* KeyEventListener(void * /*obj*/)
         unsigned long evbit = 0;
         ioctl(fd, EVIOCGBIT(0, sizeof(evbit)), &evbit);
         if (!(evbit & (1 << EV_KEY))) {
-            std::cerr << " Discarding " << filenames[i].c_str() <<" (" \
-                << device_name << "): does not report any EV_KEY events." << std::endl;
+            /*std::cerr << " Discarding " << filenames[i].c_str() <<" (" \
+                << device_name << "): does not report any EV_KEY events." << std::endl; */
             continue;
         }
         fds.push_back(pollfd{fd, POLLIN, 0});
-        printf("Adding device %s: %s\n", filenames[i].c_str(), device_name);
+        //std::cout << "Adding device " << filenames[i].c_str() << ": " << device_name << std::endl;
     }
 
     if (fds.empty()) {
@@ -104,8 +121,8 @@ static void* KeyEventListener(void * /*obj*/)
                 // A SYN_REPORT event signals the end of a report, process all accumulated events.
                 if (event.type == EV_SYN && event.code == SYN_REPORT) {
                     for (vector<input_event>::iterator it = events[i].begin(); it != events[i].end(); it++) {
-                        std::cout << " code: " << it->code << " value: " << it->value \
-                                  << " time: " << it->input_event_sec << ',' << it->input_event_usec << std::endl;
+                        /*std::cout << " code: " << it->code << " value: " << it->value \
+                                  << " time: " << it->input_event_sec << ',' << it->input_event_usec << std::endl;*/
                         if( it->value == 1){ //Upon the "key pressed" insert time into key map
                             key_map[it->code] = it->input_event_sec * SEC_TO_USEC + it->input_event_usec;
                         } else if ( it->value == 0 ) { //Upon the "key released" calculate time difference
@@ -146,6 +163,8 @@ static void* ServerSockListener(void* obj)
 {
     std::cerr << "Starting server side socket listener thread! " << std::endl;
     int* sock_fds = (int*) obj;
+    int active_clients_count = 0;
+    int ack_count = 0;
     fd_set readfds;
     int highest_fd, addrlen;
 
@@ -186,6 +205,7 @@ static void* ServerSockListener(void* obj)
                 for (int i = 1; i < MAX_CLIENTS+1; i++) {
                     if( sock_fds[i] == 0 ) {
                         sock_fds[i] = new_socket;
+                        ++active_clients_count;
                         break;
                     }
                 }
@@ -198,9 +218,10 @@ static void* ServerSockListener(void* obj)
                 struct sDCMSockMsgData to_recv;
                 int valread = recv( sd , (void *)&to_recv, sizeof(to_recv), 0);
                 if (valread == 0) { /* Check if message is for socket closing */
-                    std::cout <<"Disconnected socket fd is " << sd << std::endl;
+                    std::cout <<"Client disconnected: " << sd << std::endl;
                     close(sd);
                     sock_fds[i] = 0;
+                    --active_clients_count;
                 } else if (to_recv.msg_type == C2S_REGISTER_CLIENT) {
                     struct sDCMSockMsgData to_send;
                     to_send.msg_type = S2C_REGISTER_ACK;
@@ -208,14 +229,19 @@ static void* ServerSockListener(void* obj)
                     if (send(sd , &to_send, sizeof(to_send), 0 ) == -1) {
                         std::cerr << "Error:send " << strerror(errno) << std::endl;
                     }
-                } else if (to_recv.msg_type == C2S_TRANSITION_ACK_NOACT) {
-                    std::cout << "recived C2S_TRANSITION_ACK_NOACT from client: " << sd << std::endl;
+                } else if (to_recv.msg_type == C2S_TRANSITION_ACK_NOACT ||
+                           to_recv.msg_type == C2S_TRANSITION_PROCESSED_SUCCESS ||
+                           to_recv.msg_type == C2S_TRANSITION_PROCESSED_FAILURE) {
+                    std::cout << "Received " << eDSMSockMsgType_map.at(to_recv.msg_type) <<
+                                 " from client: " << sd << std::endl;
+                    ack_count++;
+                    if (ack_count == active_clients_count) {
+                        ack_count = 0;
+                        dsm->HandleAck();
+                    }
                 } else if (to_recv.msg_type == C2S_TRANSITION_ACK_ACT_PENDING) {
-                    std::cout << "recived C2S_TRANSITION_ACK_ACT_PENDING from client: " << sd << std::endl;
-                } else if (to_recv.msg_type == C2S_TRANSITION_PROCESSED_SUCCESS) {
-                    std::cout << "recived C2S_TRANSITION_PROCESSED_SUCCESS from client: " << sd << std::endl;
-                } else if (to_recv.msg_type == C2S_TRANSITION_PROCESSED_FAILURE) {
-                    std::cout << "recived C2S_TRANSITION_PROCESSED_FAILURE from client: " << sd << std::endl;
+                    std::cout << "Received C2S_ACK_PENDING from client: " << sd << std::endl;
+                    // Client to send PROCESSED_SUCCESS/PROCESSED_FAILURE later
                 }
             }
         }
@@ -287,7 +313,7 @@ int main(int argc, char** argv) {
 
     /* Main Thread */
     std::cout << "Starting DSM Server main thread!" << std::endl;
-    DeviceStateManager dsm;
+    dsm = new DeviceStateManager();
     while(1) {
         /* Handle key events */
         std::unique_lock<std::mutex> lock(kEvQueue_lock);
@@ -308,15 +334,24 @@ int main(int argc, char** argv) {
         keyevent.subtype = keyevent.eventName;
         keyevent.value = keyevent.eventValue;
 
-        dsm.HandleEvent(keyevent);
+        dsm->HandleEvent(keyevent);
 
+        // Prepare broadcast message.
         struct sDCMSockMsgData to_send;
-        to_send.msg_type = S2C_EVENT_NOTIFY;
-        to_send.current_state = eDSMState::ST_IDLE;
-        to_send.next_state = eDSMState::ST_IDLE;
-        to_send.event_type = DSM_EVENT_TYPE_KEY;
-        to_send.event_info = &keyevent;
-        std::cout << "Sending event notification to clients. " << std::endl;
+        to_send.current_state = dsm->GetCurrentState();
+        to_send.next_state = dsm->GetNextState();
+        if (to_send.current_state != to_send.next_state) {
+            to_send.msg_type = eDSMSockMsgType::S2C_TRANSITION_INIT_NOTIFY;
+            std::cout << "Sending S2C_TRANSITION_INIT_NOTIFY to clients. " << std::endl;
+        } else {
+            to_send.msg_type = eDSMSockMsgType::S2C_EVENT_NOTIFY;
+            std::cout << "Sending S2C_EVENT_NOTIFY to clients. " << std::endl;
+        }
+        to_send.event_type = eDSMEvType::DSM_EVENT_TYPE_KEY;
+        to_send.event_subtype = keyevent.eventName;
+        to_send.event_value = keyevent.eventValue;
+
+        // Send broadcast message to all clients.
         for ( int i = 1 ; i < MAX_CLIENTS+1 ; i++) {
             int sd = sockets[i];
             if(sd > 0) {

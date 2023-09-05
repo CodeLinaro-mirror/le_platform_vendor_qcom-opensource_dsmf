@@ -46,29 +46,19 @@ int DSMClientSockInit()
     return sock_fd;
 }
 
-void triggerCallback(struct sDCMSockMsgData message_data)
+void triggerCallback(struct sDCMSockMsgData message)
 {
-    // Create obj and pass on to callback fn.
-    struct sDCMSockMsgData message;
-    message.msg_type = message_data.msg_type;
-    message.current_state = message_data.current_state;
-    message.next_state = message_data.next_state;
-    message.event_type = message_data.event_type;
-
+    // Pass on message to callback fn.
     if(message.msg_type == S2C_REGISTER_ACK) {
-        fprintf(stdout, "Registeration acknowledgement received.\n");
+        fprintf(stdout, "Registration acknowledgement received.\n");
         // No need to call callback fn.
-    } else if (message.msg_type == S2C_EVENT_NOTIFY) {
-        fprintf(stdout, "Event notification received.\n");
-        client.callback_function(message);
-    } else if(message.msg_type == S2C_TRANSITION_INIT_NOTIFY) {
-        fprintf(stdout, "State transition start notification received.\n");
-        client.callback_function(message);
-    } else if(message.msg_type == S2C_TRANSITION_COMPLETE_NOTIFY) {
-        fprintf(stdout, "State transition complete notification received.\n");
+    } else if (message.msg_type == S2C_EVENT_NOTIFY ||
+               message.msg_type == S2C_TRANSITION_INIT_NOTIFY ||
+               message.msg_type == S2C_TRANSITION_COMPLETE_NOTIFY) {
+        fprintf(stdout, "Server notified: %d\n", message.msg_type);
         client.callback_function(message);
     } else {
-        fprintf(stderr, "Callback is not Known, Message Ignored.\n");
+        fprintf(stderr, "Unknown notification, Message Ignored.\n");
     }
 }
 

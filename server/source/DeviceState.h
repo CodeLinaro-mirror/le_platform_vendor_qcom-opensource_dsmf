@@ -26,8 +26,8 @@ const StateNameMap eDSMState_map = {
     {"ST_IGNORED", eDSMState::ST_IGNORED},
 };
 
-/* To convenienently pass structures, datatype of subtype and value
-   are purposefully kept as int. While consuming the event it is
+/* To conveniently pass msgs between server and clients, datatypes
+   of subtype and value are kept as int. Consumers of the event are
    expected to cast them to appropriate enums defined in DSMEnums.h */
 struct DeviceEvent
 {

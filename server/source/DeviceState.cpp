@@ -42,6 +42,7 @@ void DeviceState::InvokeEventAction(const DeviceEvent data) const
        }
     }
 };
+
 void DeviceState::InvokeEntryAction(const DeviceEvent data) const
 {
     // get state name from map.
@@ -52,6 +53,7 @@ void DeviceState::InvokeEntryAction(const DeviceEvent data) const
        }
     }
 };
+
 void DeviceState::InvokeExitAction() const
 {
     // get state name from map.
@@ -62,4 +64,3 @@ void DeviceState::InvokeExitAction() const
        }
     }
 };
-

@@ -11,7 +11,8 @@
 StateTransition::StateTransition(std::string name, enum eDSMState from, enum eDSMState to, DeviceEvent event) :
     _transitionName(name),
     _from(from),
-    _to(to)
+    _to(to),
+    _trigger(event)
 {
     // get state names from map.
     std::string fname = "";

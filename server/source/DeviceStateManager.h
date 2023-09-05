@@ -12,23 +12,26 @@
 #include "DeviceStateTransition.h"
 #include "DSMEnums.h"
 
-const std::unordered_map<std::string, enum eDSMEvType> eDSMEvType_map = {
-    {"EV_TYPE_KEY",   eDSMEvType::DSM_EVENT_TYPE_KEY},
-    {"EV_TYPE_BATTERY", eDSMEvType::DSM_EVENT_TYPE_BATTERY},
-    {"EV_TYPE_PROXIMITY", eDSMEvType::DSM_EVENT_TYPE_PROXIMITY},
-    {"EV_TYPE_THERMAL", eDSMEvType::DSM_EVENT_TYPE_THERMAL},
-    {"EV_TYPE_", eDSMEvType::DSM_EVENT_TYPE_TIMER},
-    {"EV_TYPE_TIMER", eDSMEvType::DSM_EVENT_TYPE_TIMER},
+typedef std::unordered_map<std::string, enum eDSMEvType> EventTypeMap;
+const EventTypeMap eDSMEvType_map = {
+    {"KEY",       eDSMEvType::DSM_EVENT_TYPE_KEY},
+    {"BATTERY",   eDSMEvType::DSM_EVENT_TYPE_BATTERY},
+    {"PROXIMITY", eDSMEvType::DSM_EVENT_TYPE_PROXIMITY},
+    {"THERMAL",   eDSMEvType::DSM_EVENT_TYPE_THERMAL},
+    {"CUSTOM",    eDSMEvType::DSM_EVENT_TYPE_CUSTOM},
+    {"TIMER",     eDSMEvType::DSM_EVENT_TYPE_TIMER},
 };
 
-const std::unordered_map<std::string, enum eDSMKeyEvent> eDSMKeyEvent_map = {
-    {"EV_KEY_PWR",   eDSMKeyEvent::KEY_PWR},
-    {"EV_KEY_VOLUP", eDSMKeyEvent::KEY_VOLUP},
-    {"EV_KEY_VOLDN", eDSMKeyEvent::KEY_VOLDN},
-    {"EV_KEY_INVALID", eDSMKeyEvent::KEY_INVALID},
+typedef std::unordered_map<std::string, enum eDSMKeyEvent> KeyEventMap;
+const KeyEventMap eDSMKeyEvent_map = {
+    {"PWR",   eDSMKeyEvent::KEY_PWR},
+    {"VOLUP", eDSMKeyEvent::KEY_VOLUP},
+    {"VOLDN", eDSMKeyEvent::KEY_VOLDN},
+    {"INVALID", eDSMKeyEvent::KEY_INVALID},
 };
 
-const std::unordered_map<std::string, enum eDSMKeyEventValue> eDSMKeyEventValue_map = {
+typedef std::unordered_map<std::string, enum eDSMKeyEventValue> KeyEventValueMap;
+const KeyEventValueMap eDSMKeyEventValue_map = {
     {"PRESS",   eDSMKeyEventValue::KEY_PRESS},
     {"LONGPRESS", eDSMKeyEventValue::KEY_LONGPRESS},
     {"VERYLONGPRESS", eDSMKeyEventValue::KEY_VERYLONGPRESS},
@@ -46,24 +49,26 @@ struct sDSMKeyEvent : public DeviceEvent
     eDSMKeyEventValue eventValue;
 };
 
+std::string PrintEvent(const DeviceEvent e);
+
 // the state machine class
 class DeviceStateManager
 {
 public:
     DeviceStateManager();
     enum eDSMState GetCurrentState() { return _currentState; }
-    void HandleEvent(DeviceEvent event);
-
+    enum eDSMState GetNextState(){ return _nextState; }
+    void HandleEvent(const DeviceEvent event);
+    void HandleAck();
 private:
     enum eDSMState _currentState;
-    enum eDSMState _newState;
+    enum eDSMState _nextState;
     bool _eventGenerated;
     DeviceEvent _eventData;
-    void OnEvent(enum eDSMState newState, const DeviceEvent newEvent);
-    void SetCurrentState(enum eDSMState newState) { _currentState = newState; }
 
+    void SetCurrentState(const enum eDSMState newState) { _currentState = newState; }
+    void SetNextState(const enum eDSMState newState) { _nextState = newState; }
     void StateEngine(void);
-    void StateEngine(const DeviceState*);
 
     // state and transition maps
     typedef std::unordered_map<eDSMState, DeviceState*> StateMap;

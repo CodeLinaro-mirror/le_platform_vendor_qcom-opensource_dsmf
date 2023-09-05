@@ -13,22 +13,16 @@
 #include <DSMClient.h>
 
 /* Queue to hold server messages */
-std::queue <struct sDCMSockMsgData* > msgQueue;
+std::queue <struct sDCMSockMsgData> msgQueue;
 std::mutex msgQueue_lock;
 std::condition_variable msgQueue_cond;
 
 /* Socket Message Handle Function */
-int handleDSMMsg(struct sDCMSockMsgData message_data)
+int handleDSMMsg(struct sDCMSockMsgData message)
 {
     /* Push to message queue for later processing. */
-    struct sDCMSockMsgData message;
-    message.msg_type = message_data.msg_type;
-    message.current_state = message_data.current_state;
-    message.next_state = message_data.next_state;
-    message.event_type = message_data.event_type;
-
     std::unique_lock<std::mutex> lock(msgQueue_lock);
-    msgQueue.push(&message);
+    msgQueue.push(message);
     msgQueue_cond.notify_all();
     return 0;
 }
@@ -44,27 +38,26 @@ int main()
         /* Wait until the queue is not empty and handle msgs */
         std::unique_lock<std::mutex> lock(msgQueue_lock);
         msgQueue_cond.wait(lock, [&] {return !msgQueue.empty(); });
-        struct sDCMSockMsgData *message = (struct sDCMSockMsgData*)msgQueue.front();
+        struct sDCMSockMsgData message = msgQueue.front();
         msgQueue.pop();
 
-        std::cout << "Current state: "<< message->current_state << std::endl;
-        std::cout << "Next state: "<< message->next_state << std::endl;
-        std::cout << "Event type: "<< message->event_type << std::endl;
-        //std::cout << "Event name: "<< message->event.ev_name << std::endl;
-        if(message->msg_type == S2C_EVENT_NOTIFY) {
+        std::cout << "Current state: "<< message.current_state << std::endl;
+        std::cout << "Next state: "<< message.next_state << std::endl;
+        std::cout << "Event: ("<< message.event_type << ", " << message.event_subtype
+                  << ", " << message.event_value << ")"<< std::endl;
+
+        if(message.msg_type == S2C_EVENT_NOTIFY) {
             std::cout << "Ack S2C_EVENT_NOTIFY" << std::endl;
-        } else if(message->msg_type == S2C_TRANSITION_INIT_NOTIFY) {
+        } else if(message.msg_type == S2C_TRANSITION_INIT_NOTIFY) {
             std::cout << "Ack S2C_TRANSITION_INIT_NOTIFY" << std::endl;
-            struct sDCMSockMsgData message_data;
-            message_data.current_state = message->current_state;
-            message_data.next_state = message->next_state;
-            message_data.msg_type = C2S_TRANSITION_ACK_NOACT; //TODO: Randomize.
-            DSMSendTransitionAck(sock_fd, message_data);
-        } else if(message->msg_type == S2C_TRANSITION_COMPLETE_NOTIFY) {
+            struct sDCMSockMsgData reply;
+            reply.current_state = message.current_state;
+            reply.next_state = message.next_state;
+            reply.msg_type = (eDSMSockMsgType)(rand() % 4 + 4); //Random C2S ack
+            DSMSendTransitionAck(sock_fd, reply);
+        } else if(message.msg_type == S2C_TRANSITION_COMPLETE_NOTIFY) {
             std::cout << "Ack S2C_TRANSITION_COMPLETE_NOTIFY." << std::endl;
         }
-
-
     }
     return 0;
 }

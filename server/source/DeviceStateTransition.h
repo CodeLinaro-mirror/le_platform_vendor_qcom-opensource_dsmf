@@ -18,6 +18,9 @@ class StateTransition
 public:
     StateTransition();
     StateTransition(std::string name, enum eDSMState from, enum eDSMState to, DeviceEvent event);
+    enum eDSMState GetFromState() { return _from; }
+    enum eDSMState GetToState(){ return _to; }
+    DeviceEvent GetTrigger() {return _trigger; }
 private:
     std::string _transitionName;
     enum eDSMState _from;

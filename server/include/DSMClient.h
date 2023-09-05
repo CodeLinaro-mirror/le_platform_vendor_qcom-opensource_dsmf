@@ -12,13 +12,17 @@ extern "C" {
 #define SOCK_PATH "/tmp/dsm.ack"
 #define MAX_CLIENTS 30
 
-/* Structure for passing messages b/w client and server */
+/* Structure for passing messages b/w client and server. To conveniently
+   pass massages, datatype of subtype and value are kept as int. While
+   consuming the event client is expected to cast them to appropriate
+   enums defined in DSMEnums.h based on the event type*/
 struct sDCMSockMsgData {
     enum eDSMSockMsgType msg_type;
     enum eDSMState current_state;
     enum eDSMState next_state;
     enum eDSMEvType event_type;
-    void* event_info;
+    int  event_subtype;
+    int  event_value;
 };
 
 /* Declare callback handler function type */
