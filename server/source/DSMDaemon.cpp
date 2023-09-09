@@ -12,7 +12,7 @@
 #include <linux/input.h>
 #include <sys/socket.h>
 #include <sys/un.h>
-
+#include <bitset>
 #include <condition_variable>
 #include <iostream>
 #include <map>
@@ -46,6 +46,9 @@ const SockMsgMap eDSMSockMsgType_map = {
 
 /* Global pointer to DeviceStateManager object */
 DeviceStateManager* dsm;
+
+ /* Array to store client names and event type mask information */
+sDSMClientData clientsData[MAX_CLIENTS+1]= {0};
 
 /* Queue to hold key events */
 std::queue <struct sDSMkEvInfo* > kEvQueue;
@@ -198,8 +201,8 @@ static void* ServerSockListener(void* obj)
             do {
                 if ((new_socket = accept(sock_fds[0], (struct sockaddr *)&addrp, (socklen_t*)&alen)) < 0) {
                     std::cerr << "Error: accept " << strerror(errno) << std::endl;
-                } else {
-                    std::cout <<"New client connection, socket fd: " << new_socket  << std::endl;
+                /*} else {
+                    std::cout <<"New client connection, socket fd: " << new_socket  << std::endl;*/
                 }
                 //add new socket to array of sockets
                 for (int i = 1; i < MAX_CLIENTS+1; i++) {
@@ -221,11 +224,15 @@ static void* ServerSockListener(void* obj)
                     std::cout <<"Client disconnected: " << sd << std::endl;
                     close(sd);
                     sock_fds[i] = 0;
+                    clientsData[i]= {0};
                     --active_clients_count;
                 } else if (to_recv.msg_type == C2S_REGISTER_CLIENT) {
+                    snprintf(clientsData[i].name, MAX_NAME_LENGTH, "%s", to_recv.client_name);
+                    clientsData[i].event_mask = to_recv.event_mask;
                     struct sDCMSockMsgData to_send;
                     to_send.msg_type = S2C_REGISTER_ACK;
-                    std::cout << "Sending register acknowledgement to client. " << std::endl;
+                    std::cout << "New client registered: " << clientsData[i].name << " Mask: "
+		              << std::bitset<8>(clientsData[i].event_mask) << std::endl;
                     if (send(sd , &to_send, sizeof(to_send), 0 ) == -1) {
                         std::cerr << "Error:send " << strerror(errno) << std::endl;
                     }
@@ -253,7 +260,7 @@ int ServerSockInit()
     struct sockaddr_un server;
     memset(&server, 0, sizeof(server));
     server.sun_family = AF_UNIX;
-    strncpy(server.sun_path, SOCK_PATH, sizeof(server.sun_path)-1);
+    strlcpy(server.sun_path, ACK_SOCK_PATH, sizeof(server.sun_path)-1);
 
     /* Create Unix Socket */
     int sock_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
@@ -300,12 +307,12 @@ int main(int argc, char** argv) {
         pthread_attr_setschedpolicy(&attr, SCHED_BATCH);
         if (!pthread_attr_setdetachstate(&attr,
                                          PTHREAD_CREATE_DETACHED)) {
-            pthread_t sock_listener, ev_listener;
+            pthread_t sock_listener, key_ev_listener;
             if (pthread_create(&sock_listener, &attr, ServerSockListener, sockets)) {
                 std::cerr << "Error: sock_listener creation" << std::endl;
             }
-            if (pthread_create(&ev_listener, &attr, KeyEventListener, NULL)) {
-                std::cerr << "Error: ev_listener creation" << std::endl;
+            if (pthread_create(&key_ev_listener, &attr, KeyEventListener, NULL)) {
+                std::cerr << "Error: key_ev_listener creation" << std::endl;
             }
         }
         pthread_attr_destroy(&attr);
@@ -330,7 +337,7 @@ int main(int argc, char** argv) {
         else
             keyevent.eventValue = eDSMKeyEventValue::KEY_VERYLONGPRESS;
 
-        keyevent.type = eDSMEvType::DSM_EVENT_TYPE_KEY;
+        keyevent.type = eDSMEvType::EVENT_TYPE_KEY;
         keyevent.subtype = keyevent.eventName;
         keyevent.value = keyevent.eventValue;
 
@@ -347,14 +354,14 @@ int main(int argc, char** argv) {
             to_send.msg_type = eDSMSockMsgType::S2C_EVENT_NOTIFY;
             std::cout << "Sending S2C_EVENT_NOTIFY to clients. " << std::endl;
         }
-        to_send.event_type = eDSMEvType::DSM_EVENT_TYPE_KEY;
+        to_send.event_type = eDSMEvType::EVENT_TYPE_KEY;
         to_send.event_subtype = keyevent.eventName;
         to_send.event_value = keyevent.eventValue;
 
         // Send broadcast message to all clients.
         for ( int i = 1 ; i < MAX_CLIENTS+1 ; i++) {
             int sd = sockets[i];
-            if(sd > 0) {
+            if(sd > 0 && ((clientsData[i].event_mask & eDSMEvType::EVENT_TYPE_KEY) == eDSMEvType::EVENT_TYPE_KEY)) {
                 if (send(sd, &to_send, sizeof(to_send), 0 ) == -1) {
                     std::cerr << "Error: While sending to "<< sd << " (" << strerror(errno) << ")" << std::endl;
                 }

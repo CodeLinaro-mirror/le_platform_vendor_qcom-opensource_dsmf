@@ -14,12 +14,12 @@
 
 typedef std::unordered_map<std::string, enum eDSMEvType> EventTypeMap;
 const EventTypeMap eDSMEvType_map = {
-    {"KEY",       eDSMEvType::DSM_EVENT_TYPE_KEY},
-    {"BATTERY",   eDSMEvType::DSM_EVENT_TYPE_BATTERY},
-    {"PROXIMITY", eDSMEvType::DSM_EVENT_TYPE_PROXIMITY},
-    {"THERMAL",   eDSMEvType::DSM_EVENT_TYPE_THERMAL},
-    {"CUSTOM",    eDSMEvType::DSM_EVENT_TYPE_CUSTOM},
-    {"TIMER",     eDSMEvType::DSM_EVENT_TYPE_TIMER},
+    {"KEY",     eDSMEvType::EVENT_TYPE_KEY},
+    {"BATTERY", eDSMEvType::EVENT_TYPE_BATTERY},
+    {"THERMAL", eDSMEvType::EVENT_TYPE_THERMAL},
+    {"CUSTOM",  eDSMEvType::EVENT_TYPE_CUSTOM},
+    {"ALL",     eDSMEvType::EVENT_TYPE_ALL},
+    {"NONE",    eDSMEvType::EVENT_TYPE_NONE},
 };
 
 typedef std::unordered_map<std::string, enum eDSMKeyEvent> KeyEventMap;

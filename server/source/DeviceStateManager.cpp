@@ -23,7 +23,7 @@ std::string PrintEvent(const DeviceEvent e)
             break;
         }
     }
-    if (eDSMEvType::DSM_EVENT_TYPE_KEY == e.type) {
+    if (eDSMEvType::EVENT_TYPE_KEY == e.type) {
         for (KeyEventMap::const_iterator it = eDSMKeyEvent_map.begin(); it != eDSMKeyEvent_map.end(); ++it) {
             if (it->second == e.subtype) {
                 subtype = it->first;
@@ -121,12 +121,12 @@ void DeviceStateManager::SetTransMap(void)
             trigger.type = eDSMEvType_map.at(triggerList[0]);
         }
         if(triggerList.size() >= 2) { // last word is value
-            if (eDSMEvType::DSM_EVENT_TYPE_KEY == trigger.type) {
+            if (eDSMEvType::EVENT_TYPE_KEY == trigger.type) {
                 trigger.value = eDSMKeyEventValue_map.at(triggerList[triggerList.size()-1]);
             }
         }
         if(triggerList.size() == 3) { // 2nd word is subtype in case of 3 parts.
-            if (eDSMEvType::DSM_EVENT_TYPE_KEY == trigger.type) {
+            if (eDSMEvType::EVENT_TYPE_KEY == trigger.type) {
                 trigger.subtype = eDSMKeyEvent_map.at(triggerList[1]);
             }
         }

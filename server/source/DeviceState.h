@@ -22,6 +22,9 @@ const StateNameMap eDSMState_map = {
     {"ST_PWROFF", eDSMState::ST_PWROFF},
     {"ST_WIFION", eDSMState::ST_WIFION},
     {"ST_PAIRED", eDSMState::ST_PAIRED},
+    {"ST_USRPRES", eDSMState::ST_USRPRES},
+    {"ST_USRAUTH", eDSMState::ST_USRAUTH},
+    {"ST_STREAMING", eDSMState::ST_STREAMING},
     {"ST_ONBOOT", eDSMState::ST_ONBOOT},
     {"ST_IGNORED", eDSMState::ST_IGNORED},
 };

@@ -11,9 +11,12 @@ enum eDSMState {
     ST_ONBOOT = 0,
     ST_IDLE,
     ST_BTDISC,
-    ST_PWROFF,
     ST_WIFION,
     ST_PAIRED,
+    ST_USRPRES,
+    ST_USRAUTH,
+    ST_STREAMING,
+    ST_PWROFF,
     ST_IGNORED,
     ST_MAX
 };
@@ -34,13 +37,12 @@ enum eDSMSockMsgType {
 
 /* Declare event types that DSM framework can support */
 enum eDSMEvType {
-    DSM_EVENT_TYPE_KEY = 0,
-    DSM_EVENT_TYPE_BATTERY,
-    DSM_EVENT_TYPE_PROXIMITY,
-    DSM_EVENT_TYPE_THERMAL,
-    DSM_EVENT_TYPE_TIMER,
-    DSM_EVENT_TYPE_CUSTOM,
-    DSM_EVENT_TYPE_INVALID
+    EVENT_TYPE_NONE = 0u,
+    EVENT_TYPE_KEY = 1u << 0,
+    EVENT_TYPE_BATTERY = 1u << 1,
+    EVENT_TYPE_THERMAL = 1u << 2,
+    EVENT_TYPE_CUSTOM = 1u << 3,
+    EVENT_TYPE_ALL = ~(1u << 4)
 };
 
 /* Declare supported key events */
@@ -65,11 +67,11 @@ enum eDSMBattEvent {
     BATTERY_INVALID
 };
 
-/* Declare supported proximity events */
+/* Declare supported thermal events */
 enum eDSMProxEvent {
-    PROXIMITY_NEAR = 0,
-    PROXIMITY_FAR,
-    PROXIMITY_INVALID
+    THERMAL_HIGH = 0,
+    THERMAL_LOW,
+    THERMAL_INVALID
 };
 
 #endif /* DSM_ENUMS_H_ */

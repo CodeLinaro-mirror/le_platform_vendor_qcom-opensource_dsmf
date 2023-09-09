@@ -2,7 +2,7 @@
 	"name": "XrGlasses",
 	"states": [{
 			"name": "ST_IDLE",
-			"statelib": "libStOne.so",
+			"statelib": "libIdleState.so",
 			"onEntry": "stOnEntry",
 			"onExit": "stOnExit",
 			"onEvent": "stOnKey"
@@ -22,6 +22,34 @@
 		},
 		{
 			"name": "ST_PAIRED",
+			"statelib": "",
+			"onEntry": "",
+			"onExit": "",
+			"onEvent": ""
+		},
+		{
+			"name": "ST_USRPRES",
+			"statelib": "",
+			"onEntry": "",
+			"onExit": "",
+			"onEvent": ""
+		},
+		{
+			"name": "ST_USRAUTH",
+			"statelib": "",
+			"onEntry": "",
+			"onExit": "",
+			"onEvent": ""
+		},
+		{
+			"name": "ST_STREAMING",
+			"statelib": "",
+			"onEntry": "",
+			"onExit": "",
+			"onEvent": ""
+		},
+		{
+			"name": "ST_PWROFF",
 			"statelib": "",
 			"onEntry": "",
 			"onExit": "",

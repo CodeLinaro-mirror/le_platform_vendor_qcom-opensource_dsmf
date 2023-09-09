@@ -20,12 +20,12 @@ static struct sDSMClientData client;
 
 int DSMClientSockInit()
 {
-    fprintf(stdout, "Trying to connect to DSM Server.");
+    fprintf(stdout, "Trying to connect to DSM Server.\n");
     /* Set the server Attributes */
     struct sockaddr_un serv_addr;
     memset(&serv_addr, 0, sizeof(serv_addr));
     serv_addr.sun_family = AF_UNIX;
-    strncpy(serv_addr.sun_path, SOCK_PATH, sizeof(serv_addr.sun_path)-1);
+    strlcpy(serv_addr.sun_path, ACK_SOCK_PATH, sizeof(serv_addr.sun_path)-1);
 
     /* Create Unix Socket */
     int sock_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
@@ -38,7 +38,7 @@ int DSMClientSockInit()
     /* Connect to the server */
     int len = strlen(serv_addr.sun_path) + sizeof(serv_addr.sun_family);
     if (connect(sock_fd, (struct sockaddr *)&serv_addr, len) == -1) {
-        fprintf(stderr, "Error: Connect %s", strerror(errno));
+        fprintf(stderr, "Error: Connect %s\n", strerror(errno));
         return -1;
     }
 
@@ -74,6 +74,8 @@ static void* SockListenerClient(void* obj)
     /* Send registration request to Server */
     struct sDCMSockMsgData to_send;
     to_send.msg_type = C2S_REGISTER_CLIENT;
+    to_send.event_mask = client.event_mask;
+    snprintf(to_send.client_name, MAX_NAME_LENGTH, "%s", client.name);
     fprintf(stdout, "Sending Register request to server.\n");
     if (send(sock_fd, &to_send, sizeof(to_send), 0) == -1) {
         fprintf(stderr,"Error:send %s", strerror(errno));
@@ -88,7 +90,7 @@ static void* SockListenerClient(void* obj)
         /* Wait for an activity on the socket */
         int activity = select( highest_fd + 1 , &readfds , NULL , NULL , NULL);
         if ((activity < 0) && (errno!=EINTR)) {
-            fprintf(stderr, "Error: select %s highest_fd= %d", strerror(errno), highest_fd);
+            fprintf(stderr, "Error: select %s highest_fd= %d\n", strerror(errno), highest_fd);
         }
         /* If activity on socket , then its an incoming message from server */
         if (FD_ISSET(sock_fd, &readfds)) {
@@ -106,10 +108,11 @@ static void* SockListenerClient(void* obj)
     }
 }
 
-int DSMRegisterClient(CALLBACK_FUNCTION cb)
+int DSMRegisterClient(char* myname, CALLBACK_FUNCTION cb, uint32_t ev_mask)
 {
+    snprintf(client.name, MAX_NAME_LENGTH, "%s", myname);
     client.callback_function = cb;
-
+    client.event_mask = ev_mask;
     /* Create socket and connect to server*/
     int *client_socket = (int*) malloc(sizeof(*client_socket));
     *client_socket = DSMClientSockInit();
@@ -117,7 +120,6 @@ int DSMRegisterClient(CALLBACK_FUNCTION cb)
     /* Create thread for comunicating with DSM Server */
     pthread_attr_t attr;
     if (!pthread_attr_init(&attr)) {
-        pthread_attr_setschedpolicy(&attr, SCHED_BATCH);
         if (!pthread_attr_setdetachstate(&attr,
                                          PTHREAD_CREATE_DETACHED)) {
             pthread_t sock_listener;

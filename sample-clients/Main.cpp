@@ -5,7 +5,7 @@
 
 #include <cstring>
 #include <iostream>
-
+#include <unistd.h>
 #include <condition_variable>
 #include <mutex>
 #include <queue>
@@ -27,10 +27,17 @@ int handleDSMMsg(struct sDCMSockMsgData message)
     return 0;
 }
 
-int main()
+int main(int argc, char** argv)
 {
+    char myname[MAX_NAME_LENGTH], mypid[MAX_NAME_LENGTH/2];
+    snprintf(myname, MAX_NAME_LENGTH/2, "%s", argv[0]);
+    snprintf(mypid , MAX_NAME_LENGTH/2, ".%d", getpid());
+    strlcat(myname, mypid, MAX_NAME_LENGTH/2);
+
+    uint32_t ev_mask = EVENT_TYPE_KEY | EVENT_TYPE_CUSTOM;
+
     /* Register as client to DSM with a handler*/
-    int sock_fd = DSMRegisterClient(handleDSMMsg);
+    int sock_fd = DSMRegisterClient(myname, handleDSMMsg, ev_mask);
 
     /* Main Thread */
     std::cout << "Starting DSM Client main thread!" << std::endl;

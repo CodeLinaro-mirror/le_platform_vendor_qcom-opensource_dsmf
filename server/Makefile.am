@@ -9,16 +9,18 @@ dsmd_SOURCES += source/DeviceStateManager.cpp
 
 dsmd_CPPFLAGS  = -std=c++17
 dsmd_CPPFLAGS += -I$(top_srcdir)/include
-
+dsmd_CPPFLAGS += -DUSE_GLIB -include glib.h -Dstrlcpy=g_strlcpy @GLIB_CFLAGS@
 dsmd_LDFLAGS = -ljsoncpp -lpthread
+dsmd_LDFLAGS += @GLIB_LIBS@
 
 #DSMClient lib that clients can link against.
 lib_LTLIBRARIES = libdsmclient.la
 
 libdsmclient_la_SOURCES = source/DSMClientlib.c
 libdsmclient_la_CFLAGS  = -I$(top_srcdir)/include
+libdsmclient_la_CFLAGS += -DUSE_GLIB -include glib.h -Dstrlcpy=g_strlcpy @GLIB_CFLAGS@
 libdsmclient_la_LIBADD  = -lpthread
-libdsmclient_la_LDFLAGS = -shared -no-version
+libdsmclient_la_LDFLAGS = -shared -no-version @GLIB_LIBS@
 
 # Export headers and pkgconfig
 dsmf_includedir       = $(includedir)/dsmf
