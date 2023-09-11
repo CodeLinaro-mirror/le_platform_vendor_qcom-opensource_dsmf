@@ -30,6 +30,12 @@ struct sDCMSockMsgData {
     char client_name [MAX_NAME_LENGTH];
 };
 
+/* Structure for passing custom events from client to server */
+struct sDCMEventMsgData {
+    enum eDSMEvType event_type;
+    enum eDSMCustomEvent event_custom;
+};
+
 /* Declare callback handler function type */
 typedef int (*CALLBACK_FUNCTION)(struct sDCMSockMsgData);
 

@@ -60,6 +60,23 @@ enum eDSMKeyEventValue {
     KEY_VERYLONGPRESS
 };
 
+/* Declare supported custom software events */
+enum eDSMCustomEvent {
+    CUSTOM_EV_BTON = 0,
+    CUSTOM_EV_BTOFF,
+    CUSTOM_EV_WIFI_CONN,
+    CUSTOM_EV_WIFI_DISCONN,
+    CUSTOM_EV_PROXMITY,
+    CUSTOM_EV_USRPRES_MISSING,
+    CUSTOM_EV_USRAUTH,
+    CUSTOM_EV_USRAUTH_FAILED,
+    CUSTOM_EV_USECASE_START,
+    CUSTOM_EV_USECASE_END,
+    CUSTOM_EV_INACTIVITY,
+    CUSTOM_EV_TIMEOUT,
+    CUSTOM_EV_INVALID
+};
+
 /* Declare supported battery events */
 enum eDSMBattEvent {
     BATTERY_LOW = 0,

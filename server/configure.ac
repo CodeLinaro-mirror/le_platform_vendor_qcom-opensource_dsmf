@@ -32,6 +32,13 @@ fi
 
 AM_CONDITIONAL(USE_GLIB, test "x${with_glib}" = "xyes")
 
+AC_ARG_WITH(systemd,
+    AS_HELP_STRING([--with-systemd], [enable logd based logging in systemd]),
+    [SYSTEMD="yes"],
+    [SYSTEMD="no"])
+
+AM_CONDITIONAL([USE_SYSTEMD], [test "x${SYSTEMD}" != "xno"])
+
 AC_CONFIG_FILES([ \
         Makefile  \
         libdsmclient.pc \

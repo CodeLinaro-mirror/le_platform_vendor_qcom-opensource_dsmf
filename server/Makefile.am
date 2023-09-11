@@ -36,3 +36,10 @@ dsmf_confdir = ${sysconfdir}/dsmf/configs
 
 dsmf_conf_DATA  = configs/aurora-xr/states.json
 dsmf_conf_DATA += configs/aurora-xr/transitions.json
+
+# Install systemd service
+if USE_SYSTEMD
+root_libdir = "/lib"
+dsmd_systemddir = $(root_libdir)/systemd/system
+dsmd_systemd_DATA  = dsmd.service
+endif

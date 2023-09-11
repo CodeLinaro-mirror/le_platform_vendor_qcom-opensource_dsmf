@@ -50,10 +50,10 @@ DeviceStateManager* dsm;
  /* Array to store client names and event type mask information */
 sDSMClientData clientsData[MAX_CLIENTS+1]= {0};
 
-/* Queue to hold key events */
-std::queue <struct sDSMkEvInfo* > kEvQueue;
-std::mutex kEvQueue_lock;
-std::condition_variable kEvQueue_cond;
+/* Queue to hold sevents */
+std::queue <struct DeviceEvent> evQueue;
+std::mutex evQueue_lock;
+std::condition_variable evQueue_cond;
 
 /* Key event listener thread */
 static void* KeyEventListener(void * /*obj*/)
@@ -132,21 +132,31 @@ static void* KeyEventListener(void * /*obj*/)
                             unsigned int pressed = key_map[it->code];
                             unsigned int released = it->input_event_sec * SEC_TO_USEC + it->input_event_usec;
                             uint32_t duration = released - pressed;
-                            struct sDSMkEvInfo key_event;
-                            key_event.duration = duration;
+
+                            // Convert key event to DeviceEvent
+                            struct DeviceEvent dEvent;
+                            dEvent.type = eDSMEvType::EVENT_TYPE_KEY;
+
                             if (KEY_VOLUMEDOWN == it->code)
-                                key_event.key = eDSMKeyEvent::KEY_VOLDN;
+                                dEvent.subtype = eDSMKeyEvent::KEY_VOLDN;
                             else if (KEY_VOLUMEUP == it->code)
-                                key_event.key = eDSMKeyEvent::KEY_VOLUP;
+                                dEvent.subtype = eDSMKeyEvent::KEY_VOLUP;
                             else if (KEY_POWER == it->code)
-                                key_event.key = eDSMKeyEvent::KEY_PWR;
+                                dEvent.subtype = eDSMKeyEvent::KEY_PWR;
                             else
-                                key_event.key = eDSMKeyEvent::KEY_INVALID;
+                                dEvent.subtype = eDSMKeyEvent::KEY_INVALID;
+
+                            if (PRESSTIMEOUT >= duration)
+                                dEvent.value = eDSMKeyEventValue::KEY_PRESS;
+                            else if (VERYLONGPRESSTIMEOUT >= duration)
+                                dEvent.value = eDSMKeyEventValue::KEY_LONGPRESS;
+                            else
+                                dEvent.value = eDSMKeyEventValue::KEY_VERYLONGPRESS;
 
                             // Add to key event queue to inform main thread.
-                            std::unique_lock<std::mutex> lock(kEvQueue_lock);
-                            kEvQueue.push(&key_event);
-                            kEvQueue_cond.notify_all();
+                            std::unique_lock<std::mutex> lock(evQueue_lock);
+                            evQueue.push(dEvent);
+                            evQueue_cond.notify_all();
                             key_map.erase(it->code); //after key is released delete it from the key_map
                         } else {
                             std::cerr << "Error, key repeat event."  << std::endl;
@@ -161,10 +171,85 @@ static void* KeyEventListener(void * /*obj*/)
     return NULL;
 }
 
+/* Software Event Listener Thread */
+static void * CustomEventListener(void * obj)
+{
+    std::cout << "Starting custom event listener thread!" << std::endl;
+    int* sock_fds = (int*) obj;
+    fd_set readfds;
+    int highest_fd, addrlen;
+
+    while(1)
+    {
+        /* Clear the fdset and add server socket to it*/
+        FD_ZERO(&readfds);
+        FD_SET(sock_fds[0], &readfds);
+        highest_fd = sock_fds[0];
+
+         /* Add valid child sockets to fdset and set highest_fd accordingly*/
+        for ( int i = 1 ; i < MAX_CLIENTS+1 ; i++) {
+            int sd = sock_fds[i];
+            if(sd > 0)
+                FD_SET( sd , &readfds);
+            /* Set highest file descriptor number, select() need it */
+            if(sd > highest_fd)
+                highest_fd = sd;
+        }
+        /* Wait for an activity on one of the sockets */
+        int activity = select( highest_fd + 1 , &readfds , NULL , NULL, NULL);
+        if ((activity < 0) && (errno!=EINTR)) {
+            std::cerr << "Error: select " << strerror(errno) << " highest_fd=" << highest_fd  << std::endl;
+        }
+
+        /* If activity on the server socket, then its an incoming connection */
+        if (FD_ISSET(sock_fds[0], &readfds)) {
+            struct sockaddr* addrp;
+            int alen, new_socket;
+            do {
+                if ((new_socket = accept(sock_fds[0], (struct sockaddr *)&addrp, (socklen_t*)&alen)) < 0) {
+                    std::cerr << "Error: accept " << strerror(errno) << std::endl;
+                } else {
+                    std::cout <<"New client connection for Event Socket, socket fd: " << new_socket  << std::endl;
+                }
+                //add new socket to array of sockets
+                for (int i = 1; i < MAX_CLIENTS+1; i++) {
+                    if( sock_fds[i] == 0 ) {
+                        sock_fds[i] = new_socket;
+                        break;
+                    }
+                }
+            } while (new_socket < 0 && errno == EINTR);
+        }
+        /* Else if activity on some other client socket */
+        for (int i = 1; i < MAX_CLIENTS+1; i++) {
+            int sd = sock_fds[i];
+            if (FD_ISSET( sd , &readfds)) {
+                struct sDCMSockMsgData to_recv;
+                int valread = recv(sd , (void *)&to_recv, sizeof(to_recv), 0);
+                if (valread == 0) { /* Check if message is for socket closing */
+                    std::cout <<"Client disconnected: " << sd << std::endl;
+                    close(sd);
+                    sock_fds[i] = 0;
+                } else {
+                    // Convert custom event to DeviceEvent
+                    struct DeviceEvent dEvent;
+                    dEvent.type = eDSMEvType::EVENT_TYPE_CUSTOM;
+                    dEvent.value = to_recv.event_value;
+
+                    // push custom event queue to inform main thread.
+                    std::unique_lock<std::mutex> lock(evQueue_lock);
+                    evQueue.push(dEvent);
+                    evQueue_cond.notify_all();
+                }
+            }
+        }
+    }
+}
+
 /* Socket listener thread */
 static void* ServerSockListener(void* obj)
 {
-    std::cerr << "Starting server side socket listener thread! " << std::endl;
+    std::cerr << "Starting client listener thread! " << std::endl;
     int* sock_fds = (int*) obj;
     int active_clients_count = 0;
     int ack_count = 0;
@@ -232,7 +317,7 @@ static void* ServerSockListener(void* obj)
                     struct sDCMSockMsgData to_send;
                     to_send.msg_type = S2C_REGISTER_ACK;
                     std::cout << "New client registered: " << clientsData[i].name << " Mask: "
-		              << std::bitset<8>(clientsData[i].event_mask) << std::endl;
+                              << std::bitset<8>(clientsData[i].event_mask) << std::endl;
                     if (send(sd , &to_send, sizeof(to_send), 0 ) == -1) {
                         std::cerr << "Error:send " << strerror(errno) << std::endl;
                     }
@@ -255,18 +340,18 @@ static void* ServerSockListener(void* obj)
     }
 }
 
-int ServerSockInit()
+int ServerSockInit(const char* sock_path)
 {
     struct sockaddr_un server;
     memset(&server, 0, sizeof(server));
     server.sun_family = AF_UNIX;
-    strlcpy(server.sun_path, ACK_SOCK_PATH, sizeof(server.sun_path)-1);
+    snprintf(server.sun_path, sizeof(server.sun_path), "%s", sock_path);
 
     /* Create Unix Socket */
     int sock_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
 
     if(sock_fd < 0) {
-        std::cerr << "Error: create server_socket socket" << std::endl;
+        std::cerr << "Error: failed to create " << sock_path <<" socket" << std::endl;
         return -1;
     }
 
@@ -288,31 +373,37 @@ int ServerSockInit()
         std::cout << "Error: listen " << strerror(errno) << std::endl;
         return -1;
     }
-
-    std::cout << "Waiting for client connection" << std::endl;
     return sock_fd;
 }
 
 int main(int argc, char** argv) {
-    /* Create A socket array to listen and accept the connections */
-    int sockets[MAX_CLIENTS+1] = {0};
-    sockets[0] = ServerSockInit(); // 0th position is always server.
+    /* Socket array to listen and accept the connections */
+    int ack_sockets[MAX_CLIENTS+1] = {0};
+    ack_sockets[0] = ServerSockInit(ACK_SOCK_PATH); // 0th position is always server.
+
+    /* Socket array to manage custom events */
+    int event_sockets[MAX_CLIENTS+1] = {0};
+    event_sockets[0] = ServerSockInit(EVENT_SOCK_PATH);
 
     /* Create Threads
      * One for comunicating with clients
      * Second for listening key events
+     * Third for receiving custom events
     */
     pthread_attr_t attr;
     if (!pthread_attr_init(&attr)) {
         pthread_attr_setschedpolicy(&attr, SCHED_BATCH);
         if (!pthread_attr_setdetachstate(&attr,
                                          PTHREAD_CREATE_DETACHED)) {
-            pthread_t sock_listener, key_ev_listener;
-            if (pthread_create(&sock_listener, &attr, ServerSockListener, sockets)) {
+            pthread_t sock_listener, key_ev_listener, cust_ev_listener;
+            if (pthread_create(&sock_listener, &attr, ServerSockListener, ack_sockets)) {
                 std::cerr << "Error: sock_listener creation" << std::endl;
             }
             if (pthread_create(&key_ev_listener, &attr, KeyEventListener, NULL)) {
                 std::cerr << "Error: key_ev_listener creation" << std::endl;
+            }
+            if (pthread_create(&cust_ev_listener, &attr, CustomEventListener, event_sockets)) {
+                std::cerr << "Error: Custom ev_listener creation" << std::endl;
             }
         }
         pthread_attr_destroy(&attr);
@@ -322,26 +413,13 @@ int main(int argc, char** argv) {
     std::cout << "Starting DSM Server main thread!" << std::endl;
     dsm = new DeviceStateManager();
     while(1) {
-        /* Handle key events */
-        std::unique_lock<std::mutex> lock(kEvQueue_lock);
-        kEvQueue_cond.wait(lock, [&] {return !kEvQueue.empty(); });
-        struct sDSMkEvInfo *key_event = (struct sDSMkEvInfo*)kEvQueue.front();
-        kEvQueue.pop();
+        /* Handle events */
+        std::unique_lock<std::mutex> lock(evQueue_lock);
+        evQueue_cond.wait(lock, [&] {return !evQueue.empty(); });
+        struct DeviceEvent dEvent = evQueue.front();
+        evQueue.pop();
 
-        sDSMKeyEvent keyevent;
-        keyevent.eventName = key_event->key;
-        if (PRESSTIMEOUT >= key_event->duration)
-            keyevent.eventValue = eDSMKeyEventValue::KEY_PRESS;
-        else if (VERYLONGPRESSTIMEOUT >= key_event->duration)
-            keyevent.eventValue = eDSMKeyEventValue::KEY_LONGPRESS;
-        else
-            keyevent.eventValue = eDSMKeyEventValue::KEY_VERYLONGPRESS;
-
-        keyevent.type = eDSMEvType::EVENT_TYPE_KEY;
-        keyevent.subtype = keyevent.eventName;
-        keyevent.value = keyevent.eventValue;
-
-        dsm->HandleEvent(keyevent);
+        dsm->HandleEvent(dEvent);
 
         // Prepare broadcast message.
         struct sDCMSockMsgData to_send;
@@ -354,13 +432,13 @@ int main(int argc, char** argv) {
             to_send.msg_type = eDSMSockMsgType::S2C_EVENT_NOTIFY;
             std::cout << "Sending S2C_EVENT_NOTIFY to clients. " << std::endl;
         }
-        to_send.event_type = eDSMEvType::EVENT_TYPE_KEY;
-        to_send.event_subtype = keyevent.eventName;
-        to_send.event_value = keyevent.eventValue;
+        to_send.event_type = dEvent.type;
+        to_send.event_subtype = dEvent.subtype;
+        to_send.event_value = dEvent.value;
 
         // Send broadcast message to all clients.
         for ( int i = 1 ; i < MAX_CLIENTS+1 ; i++) {
-            int sd = sockets[i];
+            int sd = ack_sockets[i];
             if(sd > 0 && ((clientsData[i].event_mask & eDSMEvType::EVENT_TYPE_KEY) == eDSMEvType::EVENT_TYPE_KEY)) {
                 if (send(sd, &to_send, sizeof(to_send), 0 ) == -1) {
                     std::cerr << "Error: While sending to "<< sd << " (" << strerror(errno) << ")" << std::endl;

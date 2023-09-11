@@ -78,7 +78,7 @@ static void* SockListenerClient(void* obj)
     snprintf(to_send.client_name, MAX_NAME_LENGTH, "%s", client.name);
     fprintf(stdout, "Sending Register request to server.\n");
     if (send(sock_fd, &to_send, sizeof(to_send), 0) == -1) {
-        fprintf(stderr,"Error:send %s", strerror(errno));
+        fprintf(stderr,"Error:send %s\n", strerror(errno));
     }
 
     while(1) {
@@ -120,11 +120,10 @@ int DSMRegisterClient(char* myname, CALLBACK_FUNCTION cb, uint32_t ev_mask)
     /* Create thread for comunicating with DSM Server */
     pthread_attr_t attr;
     if (!pthread_attr_init(&attr)) {
-        if (!pthread_attr_setdetachstate(&attr,
-                                         PTHREAD_CREATE_DETACHED)) {
-            pthread_t sock_listener;
+        if (!pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED)) {
+            pthread_t sock_listener, ev_dispatcher;
             if (pthread_create(&sock_listener, &attr, SockListenerClient, client_socket)) {
-                fprintf(stderr, "Error: sock_listener creation.\n");
+                fprintf(stderr, "Error: socket listener creation.\n");
             }
         }
         pthread_attr_destroy(&attr);
@@ -135,6 +134,6 @@ int DSMRegisterClient(char* myname, CALLBACK_FUNCTION cb, uint32_t ev_mask)
 void DSMSendTransitionAck(int sock_fd, struct sDCMSockMsgData msg_data){
     fprintf(stdout,"Sending transition acknowledgemet to server.\n");
     if (send(sock_fd, &msg_data, sizeof(msg_data), 0) == -1) {
-        fprintf(stderr, "Error:send %s", strerror(errno));
+        fprintf(stderr, "Error:send %s\n", strerror(errno));
     }
 }

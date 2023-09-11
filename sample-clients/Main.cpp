@@ -54,16 +54,16 @@ int main(int argc, char** argv)
                   << ", " << message.event_value << ")"<< std::endl;
 
         if(message.msg_type == S2C_EVENT_NOTIFY) {
-            std::cout << "Ack S2C_EVENT_NOTIFY" << std::endl;
+            std::cout << "Received S2C_EVENT_NOTIFY" << std::endl;
         } else if(message.msg_type == S2C_TRANSITION_INIT_NOTIFY) {
-            std::cout << "Ack S2C_TRANSITION_INIT_NOTIFY" << std::endl;
+            std::cout << "Received S2C_TRANSITION_INIT_NOTIFY" << std::endl;
             struct sDCMSockMsgData reply;
             reply.current_state = message.current_state;
             reply.next_state = message.next_state;
             reply.msg_type = (eDSMSockMsgType)(rand() % 4 + 4); //Random C2S ack
             DSMSendTransitionAck(sock_fd, reply);
         } else if(message.msg_type == S2C_TRANSITION_COMPLETE_NOTIFY) {
-            std::cout << "Ack S2C_TRANSITION_COMPLETE_NOTIFY." << std::endl;
+            std::cout << "Received S2C_TRANSITION_COMPLETE_NOTIFY." << std::endl;
         }
     }
     return 0;
