@@ -36,8 +36,8 @@ int main(int argc, char** argv)
 
     uint32_t ev_mask = EVENT_TYPE_KEY | EVENT_TYPE_CUSTOM;
 
-    /* Register as client to DSM with a handler*/
-    int sock_fd = DSMRegisterClient(myname, handleDSMMsg, ev_mask);
+    /* Register as client to DSM with a handler */
+    int ret = DSMRegisterClient(myname, handleDSMMsg, ev_mask);
 
     /* Main Thread */
     std::cout << "Starting DSM Client main thread!" << std::endl;
@@ -61,7 +61,8 @@ int main(int argc, char** argv)
             reply.current_state = message.current_state;
             reply.next_state = message.next_state;
             reply.msg_type = (eDSMSockMsgType)(rand() % 4 + 4); //Random C2S ack
-            DSMSendTransitionAck(sock_fd, reply);
+            DSMSendTransitionAck(reply);
+
         } else if(message.msg_type == S2C_TRANSITION_COMPLETE_NOTIFY) {
             std::cout << "Received S2C_TRANSITION_COMPLETE_NOTIFY." << std::endl;
         }

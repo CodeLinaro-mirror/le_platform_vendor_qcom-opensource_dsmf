@@ -37,6 +37,14 @@ std::string PrintEvent(const DeviceEvent e)
             }
         }
     }
+    else if(eDSMEvType::EVENT_TYPE_CUSTOM == e.type){
+        for (CustomEventMap::const_iterator it = eDSMCustomEvent_map.begin(); it != eDSMCustomEvent_map.end(); ++it) {
+            if (it->second == e.value) {
+                subtype = it->first;
+                break;
+            }
+        }
+    }
     return "(" + type + ", " + subtype + ", " + value + " )";
 }
 
@@ -124,10 +132,16 @@ void DeviceStateManager::SetTransMap(void)
             if (eDSMEvType::EVENT_TYPE_KEY == trigger.type) {
                 trigger.value = eDSMKeyEventValue_map.at(triggerList[triggerList.size()-1]);
             }
+            else if(eDSMEvType::EVENT_TYPE_CUSTOM == trigger.type){
+                trigger.value = eDSMCustomEvent_map.at(triggerList[triggerList.size()-1]);
+            }
         }
         if(triggerList.size() == 3) { // 2nd word is subtype in case of 3 parts.
             if (eDSMEvType::EVENT_TYPE_KEY == trigger.type) {
                 trigger.subtype = eDSMKeyEvent_map.at(triggerList[1]);
+            }
+            else if(eDSMEvType::EVENT_TYPE_CUSTOM == trigger.type){
+                trigger.subtype = eDSMCustomEvent_map.at(triggerList[1]);
             }
         }
         cout << "Trigger: " << PrintEvent(trigger) << endl;

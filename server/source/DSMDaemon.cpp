@@ -233,16 +233,18 @@ static void * CustomEventListener(void * obj)
         for (int i = 1; i < MAX_CLIENTS+1; i++) {
             int sd = sock_fds[i];
             if (FD_ISSET( sd , &readfds)) {
-                struct sDCMSockMsgData to_recv;
+                struct sDCMEventMsgData to_recv;
                 int valread = recv(sd , (void *)&to_recv, sizeof(to_recv), 0);
                 if (valread == 0) { /* Check if message is for socket closing */
                     std::cout <<"Client disconnected: " << sd << std::endl;
                     close(sd);
                     sock_fds[i] = 0;
                 } else {
+                    std::cout<<" Received custom event from client "<<sd<<std::endl;
                     // Convert custom event to DeviceEvent
                     struct DeviceEvent dEvent;
                     dEvent.type = eDSMEvType::EVENT_TYPE_CUSTOM;
+                    dEvent.subtype = to_recv.event_subtype;
                     dEvent.value = to_recv.event_value;
 
                     // push custom event queue to inform main thread.

@@ -37,6 +37,22 @@ const KeyEventValueMap eDSMKeyEventValue_map = {
     {"VERYLONGPRESS", eDSMKeyEventValue::KEY_VERYLONGPRESS},
 };
 
+typedef std::unordered_map<std::string, enum eDSMCustomEvent> CustomEventMap;
+const CustomEventMap eDSMCustomEvent_map = {
+    { "WIFI_CONN", eDSMCustomEvent::CUSTOM_WIFI_CONN},
+    { "WIFI_DISCONN", eDSMCustomEvent::CUSTOM_WIFI_DISCONN},
+    { "WIFI_CONN_FAILED", eDSMCustomEvent::CUSTOM_WIFI_CONN_FAILED},
+    { "PROXIMITY", eDSMCustomEvent::CUSTOM_PROXIMITY},
+    { "USR_MISSING", eDSMCustomEvent::CUSTOM_USR_MISSING},
+    { "USRAUTH", eDSMCustomEvent::CUSTOM_USRAUTH},
+    { "USRAUTH_FAILED", eDSMCustomEvent::CUSTOM_USRAUTH_FAILED},
+    { "USECASE_START", eDSMCustomEvent::CUSTOM_USECASE_START},
+    { "USECASE_END", eDSMCustomEvent::CUSTOM_USECASE_END},
+    { "INACTIVITY", eDSMCustomEvent::CUSTOM_INACTIVITY},
+    { "TIMEOUT", eDSMCustomEvent::CUSTOM_TIMEOUT},
+    { "INVALID", eDSMCustomEvent::CUSTOM_INVALID},
+};
+
 struct sDSMkEvInfo {
     enum eDSMKeyEvent key;
     unsigned int duration;

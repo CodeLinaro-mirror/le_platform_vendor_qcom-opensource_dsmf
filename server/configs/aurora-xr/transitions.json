@@ -10,7 +10,7 @@
 			"name": "BtdiscToWlanOn",
 			"from": "ST_BTDISC",
 			"to": "ST_WIFION",
-			"trigger": "KEY:PWR:LONGPRESS"
+			"trigger": "CUSTOM:WIFICONN"
 		},
 		{
 			"name": "WlanOnToBtdisc",
@@ -22,7 +22,7 @@
 			"name": "BtdiscToIdle",
 			"from": "ST_BTDISC",
 			"to": "ST_IDLE",
-			"trigger": "KEY:PWR:VERYLONGPRESS"
+			"trigger": "KEY:PWR:LONGPRESS"
 		}
 	],
 	"initialState": "ST_IDLE"

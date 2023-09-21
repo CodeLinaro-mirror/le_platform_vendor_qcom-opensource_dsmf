@@ -33,7 +33,8 @@ struct sDCMSockMsgData {
 /* Structure for passing custom events from client to server */
 struct sDCMEventMsgData {
     enum eDSMEvType event_type;
-    enum eDSMCustomEvent event_custom;
+    int  event_subtype;
+    int  event_value;
 };
 
 /* Declare callback handler function type */
@@ -56,7 +57,14 @@ struct sDSMClientData {
    C2S_TRANSITION_PROCESSED_SUCCESS after sucessfully performing an action
    C2S_TRANSITION_PROCESSED_FAILURE if unable to perform intended action
 */
-void DSMSendTransitionAck(int sock_id, struct sDCMSockMsgData msg_data);
+void DSMSendTransitionAck(struct sDCMSockMsgData msg_data);
+
+/*
+   Function to send custom events from client to server
+   For valid custom events refer to enum eDSMCustomEvent in server/include/Enums.h
+
+*/
+void DSMSendCustomEvent(struct sDCMEventMsgData custom_event);
 
 #ifdef __cplusplus
 }
