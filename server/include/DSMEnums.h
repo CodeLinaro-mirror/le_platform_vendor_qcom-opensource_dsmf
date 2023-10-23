@@ -53,14 +53,14 @@ enum eDSMKeyEvent {
     KEY_INVALID
 };
 
-/* Declare supported key values */
+/* Declare supported key event values */
 enum eDSMKeyEventValue {
     KEY_PRESS = 0,
     KEY_LONGPRESS,
     KEY_VERYLONGPRESS
 };
 
-/* Declare supported custom software events */
+/* Declare supported custom events */
 enum eDSMCustomEvent {
     CUSTOM_WIFI_CONN = 0,
     CUSTOM_WIFI_DISCONN,

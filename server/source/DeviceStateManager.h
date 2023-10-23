@@ -88,9 +88,9 @@ private:
 
     // state and transition maps
     typedef std::unordered_map<eDSMState, DeviceState*> StateMap;
-    typedef std::unordered_map<string, StateTransition*> TransitonMap;
+    typedef std::unordered_map<string, StateTransition*> TransitionMap;
     StateMap _stateMap;
-    TransitonMap _transitonMap;
+    TransitionMap _transitionMap;
     void SetStateMap(void);
     void SetTransMap(void);
 };

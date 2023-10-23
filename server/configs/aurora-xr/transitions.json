@@ -10,7 +10,7 @@
 			"name": "BtdiscToWlanOn",
 			"from": "ST_BTDISC",
 			"to": "ST_WIFION",
-			"trigger": "CUSTOM:WIFICONN"
+			"trigger": "CUSTOM:WIFI_CONN"
 		},
 		{
 			"name": "WlanOnToBtdisc",

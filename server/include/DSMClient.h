@@ -13,6 +13,7 @@ extern "C" {
 #define ACK_SOCK_PATH "/tmp/dsm.ack"
 #define EVENT_SOCK_PATH "/tmp/dsm.evnt"
 #define MAX_CLIENTS 30
+#define MAX_RECONNECTIONS 10
 #define MAX_NAME_LENGTH 64
 
 /* Structure for passing messages b/w client and server. To conveniently

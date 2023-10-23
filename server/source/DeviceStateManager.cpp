@@ -40,7 +40,7 @@ std::string PrintEvent(const DeviceEvent e)
     else if(eDSMEvType::EVENT_TYPE_CUSTOM == e.type){
         for (CustomEventMap::const_iterator it = eDSMCustomEvent_map.begin(); it != eDSMCustomEvent_map.end(); ++it) {
             if (it->second == e.value) {
-                subtype = it->first;
+                value = it->first;
                 break;
             }
         }
@@ -146,7 +146,7 @@ void DeviceStateManager::SetTransMap(void)
         }
         cout << "Trigger: " << PrintEvent(trigger) << endl;
         StateTransition* newTransition = new StateTransition(transitionName, from, to, trigger);
-        _transitonMap.insert(std::make_pair(transitionName, newTransition));
+        _transitionMap.insert(std::make_pair(transitionName, newTransition));
     }
 
     // Update initial state as set in transitions map.
@@ -206,7 +206,7 @@ void DeviceStateManager::HandleEvent(const DeviceEvent eventData)
 {
     //Check if the event can trigger a state transition.
     enum eDSMState possibleNextState = _currentState;
-    for (TransitonMap::const_iterator it = _transitonMap.begin(); it != _transitonMap.end(); ++it) {
+    for (TransitionMap::const_iterator it = _transitionMap.begin(); it != _transitionMap.end(); ++it) {
         if (it->second->GetFromState() == _currentState) {
             DeviceEvent tmpEvent = it->second->GetTrigger();
             if( tmpEvent.type == eventData.type &&
