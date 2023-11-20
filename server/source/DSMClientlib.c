@@ -18,32 +18,54 @@
 
 static struct sDSMClientData client;
 
+static struct clientSockets {
+    int ack_sock;
+    int event_sock;
+}client_sockets;
+
 int DSMClientSockInit()
 {
-    fprintf(stdout, "Trying to connect to DSM Server.\n");
-    /* Set the server Attributes */
     struct sockaddr_un serv_addr;
-    memset(&serv_addr, 0, sizeof(serv_addr));
-    serv_addr.sun_family = AF_UNIX;
-    strlcpy(serv_addr.sun_path, ACK_SOCK_PATH, sizeof(serv_addr.sun_path)-1);
-
-    /* Create Unix Socket */
-    int sock_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
-
-    if(sock_fd < 0) {
-        fprintf(stderr, "Error: create client_socket socket\n");
-        return -1;
-    }
-
-    /* Connect to the server */
-    int len = strlen(serv_addr.sun_path) + sizeof(serv_addr.sun_family);
-    if (connect(sock_fd, (struct sockaddr *)&serv_addr, len) == -1) {
-        fprintf(stderr, "Error: Connect %s\n", strerror(errno));
-        return -1;
-    }
-
-    fprintf(stdout, "Connected to DSM Server.\n");
-    return sock_fd;
+    int attempt = 0, ret = -1, len = 0;
+    do {
+        fprintf(stdout, "Trying to connect to DSM Server. Attempt %d\n", ++attempt);
+        /* Create ack Socket */
+        memset(&serv_addr, 0, sizeof(serv_addr));
+        serv_addr.sun_family = AF_UNIX;
+        strlcpy(serv_addr.sun_path, ACK_SOCK_PATH, sizeof(serv_addr.sun_path)-1);
+        client_sockets.ack_sock = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+        if(client_sockets.ack_sock < 0) {
+            fprintf(stderr, "Error: create ack_sock \n");
+            goto retry;
+        }
+        len = strlen(serv_addr.sun_path) + sizeof(serv_addr.sun_family);
+        if (connect(client_sockets.ack_sock, (struct sockaddr *)&serv_addr, len) == -1) {
+            fprintf(stderr, "Error(%s): Connect to %s\n", strerror(errno), ACK_SOCK_PATH);
+            goto retry;
+        }
+        /* Create event Socket */
+        memset(&serv_addr, 0, sizeof(serv_addr));
+        serv_addr.sun_family = AF_UNIX;
+        strlcpy(serv_addr.sun_path, EVENT_SOCK_PATH, sizeof(serv_addr.sun_path)-1);
+        client_sockets.event_sock = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+        if(client_sockets.event_sock < 0) {
+            fprintf(stdout, "Error: create event_sock \n");
+            goto retry;
+        }
+        len = strlen(serv_addr.sun_path) + sizeof(serv_addr.sun_family);
+        if (connect(client_sockets.event_sock, (struct sockaddr *)&serv_addr, len) == -1) {
+            fprintf(stderr, "Error(%s): Connect to %s\n", strerror(errno), EVENT_SOCK_PATH);
+            goto retry;
+        }
+        ret = 0;
+        break;
+retry:
+       usleep(500000);
+       continue;
+    } while(attempt < MAX_RECONNECTIONS);
+    if(ret == 0)
+        fprintf(stdout, "Connected to DSM Server.\n");
+    return ret;
 }
 
 void triggerCallback(struct sDCMSockMsgData message)
@@ -66,8 +88,6 @@ static void* SockListenerClient(void* obj)
 {
     //Socket listener thread
     fprintf(stdout, "Starting socket listener thread!\n");
-    int sock_fd = *((int *) obj);
-    free(obj);
     fd_set readfds;
     int highest_fd;
 
@@ -77,15 +97,15 @@ static void* SockListenerClient(void* obj)
     to_send.event_mask = client.event_mask;
     snprintf(to_send.client_name, MAX_NAME_LENGTH, "%s", client.name);
     fprintf(stdout, "Sending Register request to server.\n");
-    if (send(sock_fd, &to_send, sizeof(to_send), 0) == -1) {
+    if (send(client_sockets.ack_sock, &to_send, sizeof(to_send), 0) == -1) {
         fprintf(stderr,"Error:send %s\n", strerror(errno));
     }
 
     while(1) {
         /* Clear the fdset and add client socket to it*/
         FD_ZERO(&readfds);
-        FD_SET(sock_fd, &readfds);
-        highest_fd = sock_fd;
+        FD_SET(client_sockets.ack_sock, &readfds);
+        highest_fd = client_sockets.ack_sock;
 
         /* Wait for an activity on the socket */
         int activity = select( highest_fd + 1 , &readfds , NULL , NULL , NULL);
@@ -93,13 +113,15 @@ static void* SockListenerClient(void* obj)
             fprintf(stderr, "Error: select %s highest_fd= %d\n", strerror(errno), highest_fd);
         }
         /* If activity on socket , then its an incoming message from server */
-        if (FD_ISSET(sock_fd, &readfds)) {
+        if (FD_ISSET(client_sockets.ack_sock, &readfds)) {
             struct sDCMSockMsgData to_recv;
-            int valread = recv(sock_fd, (void *)&to_recv, sizeof(to_recv), 0);
+            int valread = recv(client_sockets.ack_sock, (void *)&to_recv, sizeof(to_recv), 0);
             if (valread == 0) {
-                fprintf(stdout, "Server closed connection.\n");
-                close(sock_fd);
-                pthread_exit(NULL);
+                fprintf(stderr, "Error: Server closed connection.\n");
+                close(client_sockets.ack_sock);
+                close(client_sockets.event_sock);
+                usleep(1000000);
+                DSMClientSockInit();
             } else {
                 /* Trigger the Respective Callback Function */
                 triggerCallback(to_recv);
@@ -113,27 +135,39 @@ int DSMRegisterClient(char* myname, CALLBACK_FUNCTION cb, uint32_t ev_mask)
     snprintf(client.name, MAX_NAME_LENGTH, "%s", myname);
     client.callback_function = cb;
     client.event_mask = ev_mask;
-    /* Create socket and connect to server*/
-    int *client_socket = (int*) malloc(sizeof(*client_socket));
-    *client_socket = DSMClientSockInit();
+
+    /* Connect to server */
+    int ret = DSMClientSockInit();
+    if (ret < 0) {
+        fprintf(stderr, "Error: Failed to create DSM client socket.\n");
+        return ret;
+    }
 
     /* Create thread for comunicating with DSM Server */
     pthread_attr_t attr;
     if (!pthread_attr_init(&attr)) {
         if (!pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED)) {
-            pthread_t sock_listener, ev_dispatcher;
-            if (pthread_create(&sock_listener, &attr, SockListenerClient, client_socket)) {
-                fprintf(stderr, "Error: socket listener creation.\n");
+            pthread_t sock_listener;
+            if (pthread_create(&sock_listener, &attr, SockListenerClient, NULL)) {
+                fprintf(stderr, "Error: socket listener thread creation.\n");
+                return -1;
             }
         }
         pthread_attr_destroy(&attr);
     }
-    return *client_socket;
+    return ret;
 }
 
-void DSMSendTransitionAck(int sock_fd, struct sDCMSockMsgData msg_data){
+void DSMSendTransitionAck(struct sDCMSockMsgData msg_data){
     fprintf(stdout,"Sending transition acknowledgemet to server.\n");
-    if (send(sock_fd, &msg_data, sizeof(msg_data), 0) == -1) {
+    if (send(client_sockets.ack_sock, &msg_data, sizeof(msg_data), 0) == -1) {
+        fprintf(stderr, "Error:send %s\n", strerror(errno));
+    }
+}
+
+void DSMSendCustomEvent(struct sDCMEventMsgData custom_event){
+    fprintf(stdout,"Sending custom event to event server.\n");
+    if (send(client_sockets.event_sock, &custom_event, sizeof(custom_event), 0) == -1) {
         fprintf(stderr, "Error:send %s\n", strerror(errno));
     }
 }

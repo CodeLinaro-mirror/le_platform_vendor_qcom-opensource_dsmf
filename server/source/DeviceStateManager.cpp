@@ -37,6 +37,14 @@ std::string PrintEvent(const DeviceEvent e)
             }
         }
     }
+    else if(eDSMEvType::EVENT_TYPE_CUSTOM == e.type){
+        for (CustomEventMap::const_iterator it = eDSMCustomEvent_map.begin(); it != eDSMCustomEvent_map.end(); ++it) {
+            if (it->second == e.value) {
+                value = it->first;
+                break;
+            }
+        }
+    }
     return "(" + type + ", " + subtype + ", " + value + " )";
 }
 
@@ -124,15 +132,21 @@ void DeviceStateManager::SetTransMap(void)
             if (eDSMEvType::EVENT_TYPE_KEY == trigger.type) {
                 trigger.value = eDSMKeyEventValue_map.at(triggerList[triggerList.size()-1]);
             }
+            else if(eDSMEvType::EVENT_TYPE_CUSTOM == trigger.type){
+                trigger.value = eDSMCustomEvent_map.at(triggerList[triggerList.size()-1]);
+            }
         }
         if(triggerList.size() == 3) { // 2nd word is subtype in case of 3 parts.
             if (eDSMEvType::EVENT_TYPE_KEY == trigger.type) {
                 trigger.subtype = eDSMKeyEvent_map.at(triggerList[1]);
             }
+            else if(eDSMEvType::EVENT_TYPE_CUSTOM == trigger.type){
+                trigger.subtype = eDSMCustomEvent_map.at(triggerList[1]);
+            }
         }
         cout << "Trigger: " << PrintEvent(trigger) << endl;
         StateTransition* newTransition = new StateTransition(transitionName, from, to, trigger);
-        _transitonMap.insert(std::make_pair(transitionName, newTransition));
+        _transitionMap.insert(std::make_pair(transitionName, newTransition));
     }
 
     // Update initial state as set in transitions map.
@@ -192,7 +206,7 @@ void DeviceStateManager::HandleEvent(const DeviceEvent eventData)
 {
     //Check if the event can trigger a state transition.
     enum eDSMState possibleNextState = _currentState;
-    for (TransitonMap::const_iterator it = _transitonMap.begin(); it != _transitonMap.end(); ++it) {
+    for (TransitionMap::const_iterator it = _transitionMap.begin(); it != _transitionMap.end(); ++it) {
         if (it->second->GetFromState() == _currentState) {
             DeviceEvent tmpEvent = it->second->GetTrigger();
             if( tmpEvent.type == eventData.type &&

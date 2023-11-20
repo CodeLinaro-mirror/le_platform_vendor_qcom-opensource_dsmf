@@ -12,7 +12,10 @@
 #include <linux/input.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+
+#include <atomic>
 #include <bitset>
+#include <chrono>
 #include <condition_variable>
 #include <iostream>
 #include <map>
@@ -47,10 +50,16 @@ const SockMsgMap eDSMSockMsgType_map = {
 /* Global pointer to DeviceStateManager object */
 DeviceStateManager* dsm;
 
- /* Array to store client names and event type mask information */
+/* Array to store client names and event type mask information */
 sDSMClientData clientsData[MAX_CLIENTS+1]= {0};
 
-/* Queue to hold sevents */
+/* Variables to track transition ack timeouts */
+static const auto ACK_WAIT_TIME_MS = 50;
+std::mutex ackMutex;
+std::condition_variable ackCV;
+bool all_acks_done(false);
+
+/* Queue to hold events */
 std::queue <struct DeviceEvent> evQueue;
 std::mutex evQueue_lock;
 std::condition_variable evQueue_cond;
@@ -224,16 +233,18 @@ static void * CustomEventListener(void * obj)
         for (int i = 1; i < MAX_CLIENTS+1; i++) {
             int sd = sock_fds[i];
             if (FD_ISSET( sd , &readfds)) {
-                struct sDCMSockMsgData to_recv;
+                struct sDCMEventMsgData to_recv;
                 int valread = recv(sd , (void *)&to_recv, sizeof(to_recv), 0);
                 if (valread == 0) { /* Check if message is for socket closing */
                     std::cout <<"Client disconnected: " << sd << std::endl;
                     close(sd);
                     sock_fds[i] = 0;
                 } else {
+                    std::cout<<" Received custom event from client "<<sd<<std::endl;
                     // Convert custom event to DeviceEvent
                     struct DeviceEvent dEvent;
                     dEvent.type = eDSMEvType::EVENT_TYPE_CUSTOM;
+                    dEvent.subtype = to_recv.event_subtype;
                     dEvent.value = to_recv.event_value;
 
                     // push custom event queue to inform main thread.
@@ -329,7 +340,9 @@ static void* ServerSockListener(void* obj)
                     ack_count++;
                     if (ack_count == active_clients_count) {
                         ack_count = 0;
-                        dsm->HandleAck();
+                        std::lock_guard<std::mutex> lock(ackMutex);
+                        all_acks_done = true;
+                        ackCV.notify_all();
                     }
                 } else if (to_recv.msg_type == C2S_TRANSITION_ACK_ACT_PENDING) {
                     std::cout << "Received C2S_ACK_PENDING from client: " << sd << std::endl;
@@ -425,23 +438,58 @@ int main(int argc, char** argv) {
         struct sDCMSockMsgData to_send;
         to_send.current_state = dsm->GetCurrentState();
         to_send.next_state = dsm->GetNextState();
-        if (to_send.current_state != to_send.next_state) {
-            to_send.msg_type = eDSMSockMsgType::S2C_TRANSITION_INIT_NOTIFY;
-            std::cout << "Sending S2C_TRANSITION_INIT_NOTIFY to clients. " << std::endl;
-        } else {
-            to_send.msg_type = eDSMSockMsgType::S2C_EVENT_NOTIFY;
-            std::cout << "Sending S2C_EVENT_NOTIFY to clients. " << std::endl;
-        }
         to_send.event_type = dEvent.type;
         to_send.event_subtype = dEvent.subtype;
         to_send.event_value = dEvent.value;
 
-        // Send broadcast message to all clients.
-        for ( int i = 1 ; i < MAX_CLIENTS+1 ; i++) {
-            int sd = ack_sockets[i];
-            if(sd > 0 && ((clientsData[i].event_mask & eDSMEvType::EVENT_TYPE_KEY) == eDSMEvType::EVENT_TYPE_KEY)) {
-                if (send(sd, &to_send, sizeof(to_send), 0 ) == -1) {
-                    std::cerr << "Error: While sending to "<< sd << " (" << strerror(errno) << ")" << std::endl;
+        if (to_send.current_state == to_send.next_state) {
+            to_send.msg_type = eDSMSockMsgType::S2C_EVENT_NOTIFY;
+            // Send event notification message to registered clients.
+            for ( int i = 1 ; i < MAX_CLIENTS+1 ; i++) {
+                if(ack_sockets[i] > 0 &&
+                   ((clientsData[i].event_mask & to_send.event_type) == to_send.event_type)) {
+                    if (send(ack_sockets[i], &to_send, sizeof(to_send), 0 ) == -1) {
+                        std::cerr << "Error: While sending to "<< ack_sockets[i]
+                                  << " (" << strerror(errno) << ")" << std::endl;
+                    }
+                    std::cout << "Sending S2C_EVENT_NOTIFY to " << ack_sockets[i] << std::endl;
+                }
+            }
+        } else { //state change
+            // first send transition init message to all clients.
+            to_send.msg_type = eDSMSockMsgType::S2C_TRANSITION_INIT_NOTIFY;
+            std::cout << "Sending S2C_TRANSITION_INIT_NOTIFY to all clients. " << std::endl;
+            for ( int i = 1 ; i < MAX_CLIENTS+1 ; i++) {
+                if(ack_sockets[i] > 0) {
+                    if (send(ack_sockets[i], &to_send, sizeof(to_send), 0 ) == -1) {
+                        std::cerr << "Error: While sending to "<< ack_sockets[i]
+                                  << " (" << strerror(errno) << ")" << std::endl;
+                    }
+                }
+            }
+            //Wait for timeout or acknowledgements from all clients
+            std::unique_lock<std::mutex> lock(ackMutex);
+            ackCV.wait_for(lock, std::chrono::milliseconds(ACK_WAIT_TIME_MS),
+                      [&] { return all_acks_done; });
+            if (all_acks_done) {
+                 std::cout << "Timer interrupted.\n";
+                 all_acks_done = false;
+            } else {
+                 std::cout << "Timer timed out.\n";
+            }
+
+            dsm->HandleAck();
+
+            // Send transition complete message to all clients.
+            to_send.current_state = dsm->GetCurrentState();
+            to_send.next_state = dsm->GetNextState();
+            to_send.msg_type = S2C_TRANSITION_COMPLETE_NOTIFY;
+            for ( int i = 1 ; i < MAX_CLIENTS+1 ; i++) {
+                if(ack_sockets[i] > 0) {
+                    if (send(ack_sockets[i], &to_send, sizeof(to_send), 0 ) == -1) {
+                        std::cerr << "Error: While sending to "<< ack_sockets[i]
+                                  << " (" << strerror(errno) << ")" << std::endl;
+                    }
                 }
             }
         }

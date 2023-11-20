@@ -9,7 +9,7 @@ Description=dsmd Service
 DefaultDependencies=no
 
 [Service]
-Type=forking
+Type=simple
 KillMode=process
 Restart=on-failure
 ExecStart=/usr/bin/dsmd
