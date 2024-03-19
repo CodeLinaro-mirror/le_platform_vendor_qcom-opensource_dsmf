@@ -23,6 +23,7 @@
 #include <queue>
 #include <string>
 #include <vector>
+#include <sys/stat.h>
 
 #include <DSMClient.h>
 
@@ -30,16 +31,16 @@
 
 typedef std::unordered_map<enum eDSMSockMsgType, std::string> SockMsgMap;
 const SockMsgMap eDSMSockMsgType_map = {
-    { eDSMSockMsgType:C2S_REGISTER_CLIENT, "C2S_REGISTER_CLIENT"},
-    { eDSMSockMsgType:S2C_REGISTER_ACK, "S2C_REGISTER_ACK"},
-    { eDSMSockMsgType:S2C_EVENT_NOTIFY, "S2C_EVENT_NOTIFY"},
-    { eDSMSockMsgType:S2C_TRANSITION_INIT_NOTIFY, "S2C_TRANSITION_INIT"},
-    { eDSMSockMsgType:C2S_TRANSITION_ACK_NOACT, "C2S_TRANSITION_NOACT"},
-    { eDSMSockMsgType:C2S_TRANSITION_ACK_ACT_PENDING, "C2S_ACK_PENDING"},
-    { eDSMSockMsgType:C2S_TRANSITION_PROCESSED_SUCCESS, "C2S_TRANSITION_SUCCESS"},
-    { eDSMSockMsgType:C2S_TRANSITION_PROCESSED_FAILURE, "C2S_TRANSITION_FAILURE"},
-    { eDSMSockMsgType:S2C_TRANSITION_COMPLETE_NOTIFY, "S2C_TRANSITION_COMPLETE"},
-    { eDSMSockMsgType:DSM_SOCK_MSG_MAX, "DSM_SOCK_MSG_MAX"},
+    { eDSMSockMsgType::C2S_REGISTER_CLIENT, "C2S_REGISTER_CLIENT"},
+    { eDSMSockMsgType::S2C_REGISTER_ACK, "S2C_REGISTER_ACK"},
+    { eDSMSockMsgType::S2C_EVENT_NOTIFY, "S2C_EVENT_NOTIFY"},
+    { eDSMSockMsgType::S2C_TRANSITION_INIT_NOTIFY, "S2C_TRANSITION_INIT"},
+    { eDSMSockMsgType::C2S_TRANSITION_ACK_NOACT, "C2S_TRANSITION_NOACT"},
+    { eDSMSockMsgType::C2S_TRANSITION_ACK_ACT_PENDING, "C2S_ACK_PENDING"},
+    { eDSMSockMsgType::C2S_TRANSITION_PROCESSED_SUCCESS, "C2S_TRANSITION_SUCCESS"},
+    { eDSMSockMsgType::C2S_TRANSITION_PROCESSED_FAILURE, "C2S_TRANSITION_FAILURE"},
+    { eDSMSockMsgType::S2C_TRANSITION_COMPLETE_NOTIFY, "S2C_TRANSITION_COMPLETE"},
+    { eDSMSockMsgType::DSM_SOCK_MSG_MAX, "DSM_SOCK_MSG_MAX"},
 };
 
 #define KEY_INPUT_DEVICE "/dev/input/event0"
@@ -360,6 +361,7 @@ int ServerSockInit(const char* sock_path)
     server.sun_family = AF_UNIX;
     snprintf(server.sun_path, sizeof(server.sun_path), "%s", sock_path);
 
+    umask(011); // changing permisions of sock path created
     /* Create Unix Socket */
     int sock_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
 
