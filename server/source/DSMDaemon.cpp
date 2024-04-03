@@ -361,6 +361,10 @@ int ServerSockInit(const char* sock_path)
     server.sun_family = AF_UNIX;
     snprintf(server.sun_path, sizeof(server.sun_path), "%s", sock_path);
 
+    if (mkdir("/tmp/dsmd", 0750) == -1) {
+        std::cerr << "Error: " << strerror(errno) << std::endl;
+    }
+
     umask(011); // changing permisions of sock path created
     /* Create Unix Socket */
     int sock_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
