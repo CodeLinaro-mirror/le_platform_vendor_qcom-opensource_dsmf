@@ -23,6 +23,7 @@
 #include <queue>
 #include <string>
 #include <vector>
+#include <sys/stat.h>
 
 #include <DSMClient.h>
 
@@ -360,6 +361,7 @@ int ServerSockInit(const char* sock_path)
     server.sun_family = AF_UNIX;
     snprintf(server.sun_path, sizeof(server.sun_path), "%s", sock_path);
 
+    umask(011); // changing permisions of sock path created
     /* Create Unix Socket */
     int sock_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
 
