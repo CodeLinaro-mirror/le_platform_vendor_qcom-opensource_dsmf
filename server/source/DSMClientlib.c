@@ -13,8 +13,12 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
+#include <sys/inotify.h>
 
 #include <DSMClient.h>
+
+#define EVENT_SIZE  ( sizeof (struct inotify_event) )
+#define BUF_LEN     ( 1024 * ( EVENT_SIZE + 16 ) )
 
 static struct sDSMClientData client;
 
@@ -23,10 +27,53 @@ static struct clientSockets {
     int event_sock;
 }client_sockets;
 
+int getnotified()
+{
+    fprintf(stdout, "Waiting to get notified when server starts.\n");
+    int fd,wd;
+    int length, i = 0;
+    char buffer[BUF_LEN];
+    int file_modified = 0;
+    fd = inotify_init();
+    if (fd <0) {
+        fprintf(stderr, "Error: initilaizing inotify \n");
+        return -1;
+    }
+
+    wd = inotify_add_watch( fd,ACK_SOCK_PATH, IN_CREATE | IN_ATTRIB );
+
+    while ( !file_modified ) {
+        length = read( fd, buffer, BUF_LEN );
+        if ( length < 0 ) {
+            break;
+        }
+        for(int i=0;i<length;) {
+            struct inotify_event *event = ( struct inotify_event *) &buffer[ i ];
+            if ( event->mask & IN_ATTRIB) {
+                fprintf(stdout, "The %s was modified.\n",ACK_SOCK_PATH);
+                file_modified = 1;
+            } else if ( (event->mask & IN_CREATE) ) {
+                fprintf(stdout, "The %s is created.\n",ACK_SOCK_PATH);
+                file_modified = 1;
+            }
+            i += EVENT_SIZE + event->len;
+        }
+    }
+    inotify_rm_watch( fd, wd );
+    close( fd );
+    return 0;
+}
+
 int DSMClientSockInit()
 {
+    fprintf(stdout, "Trying to connect to DSM Server.\n");
     struct sockaddr_un serv_addr;
     int attempt = 0, ret = -1, len = 0;
+    while(1) {
+        if(access(ACK_SOCK_PATH,F_OK) != -1) {
+            break;
+        }
+    }
     do {
         fprintf(stdout, "Trying to connect to DSM Server. Attempt %d\n", ++attempt);
         /* Create ack Socket */
@@ -57,10 +104,20 @@ int DSMClientSockInit()
             fprintf(stderr, "Error(%s): Connect to %s\n", strerror(errno), EVENT_SOCK_PATH);
             goto retry;
         }
+        /* Send registration request to Server */
+        struct sDCMSockMsgData to_send;
+        to_send.msg_type = C2S_REGISTER_CLIENT;
+        to_send.event_mask = client.event_mask;
+        snprintf(to_send.client_name, MAX_NAME_LENGTH, "%s", client.name);
+        fprintf(stdout, "Sending Register request to server.\n");
+        if (send(client_sockets.ack_sock, &to_send, sizeof(to_send), 0) == -1) {
+            fprintf(stderr,"Error:send %s\n", strerror(errno));
+            break;
+        }
         ret = 0;
         break;
 retry:
-       usleep(500000);
+       getnotified();
        continue;
     } while(attempt < MAX_RECONNECTIONS);
     if(ret == 0)
@@ -91,16 +148,6 @@ static void* SockListenerClient(void* obj)
     fd_set readfds;
     int highest_fd;
 
-    /* Send registration request to Server */
-    struct sDCMSockMsgData to_send;
-    to_send.msg_type = C2S_REGISTER_CLIENT;
-    to_send.event_mask = client.event_mask;
-    snprintf(to_send.client_name, MAX_NAME_LENGTH, "%s", client.name);
-    fprintf(stdout, "Sending Register request to server.\n");
-    if (send(client_sockets.ack_sock, &to_send, sizeof(to_send), 0) == -1) {
-        fprintf(stderr,"Error:send %s\n", strerror(errno));
-    }
-
     while(1) {
         /* Clear the fdset and add client socket to it*/
         FD_ZERO(&readfds);
@@ -120,7 +167,6 @@ static void* SockListenerClient(void* obj)
                 fprintf(stderr, "Error: Server closed connection.\n");
                 close(client_sockets.ack_sock);
                 close(client_sockets.event_sock);
-                usleep(1000000);
                 DSMClientSockInit();
             } else {
                 /* Trigger the Respective Callback Function */
